@@ -2,6 +2,10 @@ name: Build and publish Tsukiyo overlay APK
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'overlay/patches/**'
+      - '.github/workflows/build-apk.yml'
 
 permissions:
   contents: write
@@ -15,12 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Checkout private overlay patches
+      - name: Checkout public overlay patch
         uses: actions/checkout@v4
         with:
-          repository: 2634866649-art/IASMR
-          ref: prototype/tsukiyo-overlay
-          token: ${{ secrets.SOURCE_REPO_TOKEN }}
           path: overlay
 
       - name: Checkout pinned Tsukiyo upstream
@@ -31,7 +32,7 @@ jobs:
           path: tsukiyo
 
       - name: Apply overlay patch
-        run: cp -a overlay/tsukiyo-overlay/patches/. tsukiyo/
+        run: cp -a overlay/overlay/patches/. tsukiyo/
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -72,4 +73,4 @@ jobs:
           TAG="overlay-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           gh release create "$TAG" "${{ steps.apk.outputs.path }}#Tsukiyo Overlay APK" \
             --title "Tsukiyo Overlay APK build ${GITHUB_RUN_NUMBER}" \
-            --notes "Automated Android debug build. Unit tests passed before APK assembly. Source code remains in the private development repository."
+            --notes "Automated Android debug build. Unit tests passed before APK assembly. This repository contains only the overlay patch layer; upstream source remains maintained by its original owner."
