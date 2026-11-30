@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -31,6 +32,7 @@ class PlaybackService : MediaSessionService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var windowManager: WindowManager? = null
+    private var overlayContainer: FrameLayout? = null
     private var subtitleView: TextView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
     private var overlayEnabled = false
@@ -40,6 +42,7 @@ class PlaybackService : MediaSessionService() {
     private var dragRawY = 0f
     private var dragStartX = 0
     private var dragStartY = 0
+    private var dragMoved = false
 
     override fun onCreate() {
         super.onCreate()
@@ -59,7 +62,7 @@ class PlaybackService : MediaSessionService() {
         serviceScope.launch {
             PlayerManager.uiState.collect { state ->
                 if (overlayEnabled) {
-                    if (subtitleView == null && Settings.canDrawOverlays(this@PlaybackService)) {
+                    if (overlayContainer == null && Settings.canDrawOverlays(this@PlaybackService)) {
                         ensureOverlay()
                     }
                     updateSubtitle(state.currentSubtitle)
@@ -91,6 +94,10 @@ class PlaybackService : MediaSessionService() {
             ACTION_OVERLAY_UNLOCK -> {
                 overlayLocked = false
                 saveOverlayPrefs()
+                if (overlayContainer == null && overlayEnabled && Settings.canDrawOverlays(this)) {
+                    ensureOverlay()
+                    updateSubtitle(PlayerManager.uiState.value.currentSubtitle)
+                }
                 applyOverlayInteractionMode()
             }
             ACTION_OVERLAY_SIZE -> {
@@ -107,19 +114,39 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun ensureOverlay() {
-        if (subtitleView != null || !Settings.canDrawOverlays(this)) return
+        if (overlayContainer != null || !Settings.canDrawOverlays(this)) return
         val wm = windowManager ?: return
-        val view = TextView(this).apply {
+
+        // A separate transparent container gives the user a generous touch target
+        // without drawing a visible panel or changing the subtitle appearance.
+        val label = TextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = overlaySizeSp
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(5), dp(12), dp(5))
             setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
             maxWidth = (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(120))
             includeFontPadding = true
             setBackgroundColor(Color.TRANSPARENT)
+            isClickable = false
+            isFocusable = false
         }
+        val container = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            clipChildren = false
+            clipToPadding = false
+            isClickable = true
+            addView(
+                label,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+                )
+            )
+        }
+
         @Suppress("DEPRECATION")
         val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -134,77 +161,109 @@ class PlaybackService : MediaSessionService() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = prefs.getInt(PREF_X, 0)
+            // START/TOP makes x/y true offsets from the screen edges, so saved
+            // positions and raw screen-coordinate drag deltas use one coordinate system.
+            gravity = Gravity.TOP or Gravity.START
+            x = prefs.getInt(PREF_X, dp(16)).coerceAtLeast(0)
             y = prefs.getInt(PREF_Y, dp(180)).coerceAtLeast(0)
         }
-        subtitleView = view
+
+        overlayContainer = container
+        subtitleView = label
         overlayParams = params
+        installDragHandler(container, params)
         applyOverlayInteractionMode()
-        runCatching { wm.addView(view, params) }.onFailure {
+        runCatching { wm.addView(container, params) }.onFailure {
+            overlayContainer = null
             subtitleView = null
             overlayParams = null
             android.util.Log.e(TAG, "Unable to add subtitle overlay", it)
         }
     }
 
+    private fun installDragHandler(container: FrameLayout, params: WindowManager.LayoutParams) {
+        container.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragRawX = event.rawX
+                    dragRawY = event.rawY
+                    dragStartX = params.x
+                    dragStartY = params.y
+                    dragMoved = false
+                    android.util.Log.d(TAG, "Drag touch received; unlocked=true")
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - dragRawX).toInt()
+                    val dy = (event.rawY - dragRawY).toInt()
+                    if (dx != 0 || dy != 0) dragMoved = true
+
+                    val display = resources.displayMetrics
+                    val maxX = (display.widthPixels - view.width).coerceAtLeast(0)
+                    val maxY = (display.heightPixels - view.height).coerceAtLeast(0)
+                    params.x = (dragStartX + dx).coerceIn(0, maxX)
+                    params.y = (dragStartY + dy).coerceIn(0, maxY)
+
+                    runCatching {
+                        windowManager?.updateViewLayout(container, params)
+                    }.onFailure {
+                        android.util.Log.e(TAG, "Overlay drag update failed x=${params.x} y=${params.y}", it)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                        .putInt(PREF_X, params.x)
+                        .putInt(PREF_Y, params.y)
+                        .apply()
+                    android.util.Log.d(
+                        TAG,
+                        "Drag finished moved=$dragMoved x=${params.x} y=${params.y}"
+                    )
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
     private fun updateSubtitle(text: String?) {
-        val view = subtitleView ?: return
+        val label = subtitleView ?: return
         val next = text.orEmpty()
-        if (view.text.toString() != next) view.text = next
-        view.visibility = if (next.isBlank()) View.INVISIBLE else View.VISIBLE
+        if (label.text.toString() != next) label.text = next
+        val visibility = if (next.isBlank()) View.INVISIBLE else View.VISIBLE
+        label.visibility = visibility
+        overlayContainer?.visibility = visibility
     }
 
     private fun applyOverlayInteractionMode() {
-        val view = subtitleView ?: return
+        val container = overlayContainer ?: return
         val params = overlayParams ?: return
+        // FLAG_NOT_FOCUSABLE already implies NOT_TOUCH_MODAL. In unlocked mode
+        // deliberately do NOT set NOT_TOUCHABLE: that flag prevents all touch input.
         params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         if (overlayLocked) {
-            // Android 12+ blocks pass-through from fully opaque untrusted overlays.
-            // A single overlay below the platform's 0.8 obscuring-opacity threshold
-            // allows touch-through while keeping the text legible.
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            // Android 12+ permits pass-through only when the obscuring overlay
+            // is sufficiently transparent (and no additional overlay stacks above it).
             params.alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.79f else 1f
-            view.setOnTouchListener(null)
-            view.isClickable = false
+            container.setOnTouchListener(null)
+            container.isClickable = false
         } else {
-            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             params.alpha = 1f
-            view.isClickable = true
-            view.setOnTouchListener { _, event ->
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        dragRawX = event.rawX
-                        dragRawY = event.rawY
-                        dragStartX = params.x
-                        dragStartY = params.y
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val maxX = (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(0)
-                        val maxY = (resources.displayMetrics.heightPixels - view.height).coerceAtLeast(0)
-                        params.x = (dragStartX + (event.rawX - dragRawX).toInt()).coerceIn(-maxX / 2, maxX / 2)
-                        params.y = (dragStartY + (event.rawY - dragRawY).toInt()).coerceIn(0, maxY)
-                        runCatching { windowManager?.updateViewLayout(view, params) }
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                            .putInt(PREF_X, params.x)
-                            .putInt(PREF_Y, params.y)
-                            .apply()
-                        true
-                    }
-                    else -> true
-                }
-            }
+            container.isClickable = true
+            installDragHandler(container, params)
         }
-        runCatching { windowManager?.updateViewLayout(view, params) }
+        runCatching { windowManager?.updateViewLayout(container, params) }.onFailure {
+            android.util.Log.e(TAG, "Unable to update overlay interaction mode locked=$overlayLocked", it)
+        }
+        android.util.Log.d(TAG, "Overlay interaction mode locked=$overlayLocked flags=${params.flags} alpha=${params.alpha}")
     }
 
     private fun removeOverlay() {
-        val view = subtitleView ?: return
-        runCatching { windowManager?.removeView(view) }
+        val container = overlayContainer ?: return
+        runCatching { windowManager?.removeView(container) }
+        overlayContainer = null
         subtitleView = null
         overlayParams = null
     }
