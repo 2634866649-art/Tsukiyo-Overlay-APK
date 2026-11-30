@@ -166,8 +166,11 @@ class PlaybackService : MediaSessionService() {
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             params.alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.79f else 1f
             view.setOnTouchListener(null)
+            view.isClickable = false
         } else {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             params.alpha = 1f
+            view.isClickable = true
             view.setOnTouchListener { _, event ->
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
@@ -178,8 +181,10 @@ class PlaybackService : MediaSessionService() {
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        params.x = dragStartX + (event.rawX - dragRawX).toInt()
-                        params.y = (dragStartY + (event.rawY - dragRawY).toInt()).coerceAtLeast(0)
+                        val maxX = (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(0)
+                        val maxY = (resources.displayMetrics.heightPixels - view.height).coerceAtLeast(0)
+                        params.x = (dragStartX + (event.rawX - dragRawX).toInt()).coerceIn(-maxX / 2, maxX / 2)
+                        params.y = (dragStartY + (event.rawY - dragRawY).toInt()).coerceIn(0, maxY)
                         runCatching { windowManager?.updateViewLayout(view, params) }
                         true
                     }
