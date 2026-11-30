@@ -102,9 +102,6 @@ fun PlayerScreen(navController: NavHostController) {
     var overlayLocked by remember(overlayPrefs) {
         mutableStateOf(overlayPrefs.getBoolean(PlaybackService.PREF_LOCKED, true))
     }
-    var overlaySizeSp by remember(overlayPrefs) {
-        mutableStateOf(overlayPrefs.getFloat(PlaybackService.PREF_SIZE_SP, 24f))
-    }
     var showOverlaySettings by remember { mutableStateOf(false) }
 
     fun sendOverlayAction(action: String, sizeSp: Float? = null) {
@@ -350,15 +347,7 @@ fun PlayerScreen(navController: NavHostController) {
                         Text(if (overlayLocked) "解锁并允许拖动" else "锁定并开启触摸穿透")
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("字幕字号：${overlaySizeSp.toInt()} sp")
-                    Slider(
-                        value = overlaySizeSp,
-                        onValueChange = {
-                            overlaySizeSp = it
-                            sendOverlayAction(PlaybackService.ACTION_OVERLAY_SIZE, it)
-                        },
-                        valueRange = 16f..42f
-                    )
+                    Text("字体大小请前往「设置 → 悬浮字幕」选择。", style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
