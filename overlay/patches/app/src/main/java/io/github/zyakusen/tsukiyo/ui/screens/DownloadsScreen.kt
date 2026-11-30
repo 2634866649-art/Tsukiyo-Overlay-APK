@@ -230,7 +230,7 @@ fun DownloadsScreen(navController: NavHostController) {
             }
         }
     } else {
-        val items = downloads.filter { it.workId == selected }
+        val items = downloads.filter { it.workId == selected }.sortedWith { a, b -> naturalCompareTitles(a.title, b.title) }
         val workTitle = items.firstOrNull()?.workTitle ?: ""
         Column(Modifier.fillMaxSize()) {
             TopBar(
