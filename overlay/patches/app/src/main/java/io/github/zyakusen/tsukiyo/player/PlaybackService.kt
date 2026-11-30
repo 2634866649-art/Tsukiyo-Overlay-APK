@@ -117,13 +117,14 @@ class PlaybackService : MediaSessionService() {
         if (overlayContainer != null || !Settings.canDrawOverlays(this)) return
         val wm = windowManager ?: return
 
-        // A separate transparent container gives the user a generous touch target
-        // without drawing a visible panel or changing the subtitle appearance.
+        // Keep the window itself anchored at the horizontal center of the screen.
+        // Its width may follow the subtitle text, but its center axis stays fixed.
         val label = TextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = overlaySizeSp
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
             setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
             maxWidth = (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(120))
             includeFontPadding = true
@@ -161,10 +162,11 @@ class PlaybackService : MediaSessionService() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            // START/TOP makes x/y true offsets from the screen edges, so saved
-            // positions and raw screen-coordinate drag deltas use one coordinate system.
-            gravity = Gravity.TOP or Gravity.START
-            x = prefs.getInt(PREF_X, dp(16)).coerceAtLeast(0)
+            // x is now an offset from the screen's horizontal center; y remains
+            // an offset from the top edge. This keeps short and long lines centered
+            // on the same axis while preserving user-adjustable horizontal position.
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = prefs.getInt(PREF_X, 0)
             y = prefs.getInt(PREF_Y, dp(180)).coerceAtLeast(0)
         }
 
@@ -172,8 +174,9 @@ class PlaybackService : MediaSessionService() {
         subtitleView = label
         overlayParams = params
         installDragHandler(container, params)
-        applyOverlayInteractionMode()
-        runCatching { wm.addView(container, params) }.onFailure {
+        runCatching { wm.addView(container, params) }.onSuccess {
+            applyOverlayInteractionMode()
+        }.onFailure {
             overlayContainer = null
             subtitleView = null
             overlayParams = null
@@ -199,9 +202,10 @@ class PlaybackService : MediaSessionService() {
                     if (dx != 0 || dy != 0) dragMoved = true
 
                     val display = resources.displayMetrics
-                    val maxX = (display.widthPixels - view.width).coerceAtLeast(0)
+                    val halfWidth = display.widthPixels / 2
+                    val maxOffset = (halfWidth - view.width / 2).coerceAtLeast(0)
+                    params.x = (dragStartX + dx).coerceIn(-maxOffset, maxOffset)
                     val maxY = (display.heightPixels - view.height).coerceAtLeast(0)
-                    params.x = (dragStartX + dx).coerceIn(0, maxX)
                     params.y = (dragStartY + dy).coerceIn(0, maxY)
 
                     runCatching {
