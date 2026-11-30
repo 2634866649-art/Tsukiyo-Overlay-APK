@@ -62,15 +62,26 @@ jobs:
         run: |
           APK="$GITHUB_WORKSPACE/tsukiyo/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          echo "path=$APK" >> "$GITHUB_OUTPUT"
           echo "size=$(stat -c%s "$APK")" >> "$GITHUB_OUTPUT"
 
+      - name: Upload APK build artifact (backup download)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tsukiyo-Overlay-APK
+          path: tsukiyo/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Publish APK as a GitHub Release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: overlay-build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: Tsukiyo Overlay APK build ${{ github.run_number }}
+          body: |
+            Automated Android debug build.
+            Unit tests passed before APK assembly.
+            This repository contains only the overlay patch layer; upstream source remains maintained by its original owner.
+          files: tsukiyo/app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          TAG="overlay-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$TAG" "${{ steps.apk.outputs.path }}#Tsukiyo Overlay APK" \
-            --title "Tsukiyo Overlay APK build ${GITHUB_RUN_NUMBER}" \
-            --notes "Automated Android debug build. Unit tests passed before APK assembly. This repository contains only the overlay patch layer; upstream source remains maintained by its original owner."
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
