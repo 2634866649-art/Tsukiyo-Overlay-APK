@@ -151,8 +151,10 @@ fun PlayerScreen(navController: NavHostController) {
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { navController.navigate(Routes.work(track.workId)) }) {
-                Icon(Icons.AutoMirrored.Filled.LibraryBooks, "打开作品详情")
+            if (!track.isLocal) {
+                IconButton(onClick = { navController.navigate(Routes.work(track.workId)) }) {
+                    Icon(Icons.AutoMirrored.Filled.LibraryBooks, "打开作品详情")
+                }
             }
             IconButton(onClick = { showSleepDialog = true }) {
                 Icon(
@@ -251,14 +253,18 @@ fun PlayerScreen(navController: NavHostController) {
                             detectTapGestures(
                                 onTap = { PlayerManager.toggleSubtitle() },
                                 onLongPress = {
-                                    scope.launch {
-                                        val nodes = runCatching {
-                                            container.repository.getTracks(track.workId)
-                                        }.getOrNull()
-                                        if (nodes.isNullOrEmpty()) {
-                                            Toast.makeText(context, "读取目录失败", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            pickerNodes = nodes
+                                    if (track.isLocal) {
+                                        Toast.makeText(context, "本地字幕请在作品详情页导入和管理", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        scope.launch {
+                                            val nodes = runCatching {
+                                                container.repository.getTracks(track.workId)
+                                            }.getOrNull()
+                                            if (nodes.isNullOrEmpty()) {
+                                                Toast.makeText(context, "读取目录失败", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                pickerNodes = nodes
+                                            }
                                         }
                                     }
                                 }
