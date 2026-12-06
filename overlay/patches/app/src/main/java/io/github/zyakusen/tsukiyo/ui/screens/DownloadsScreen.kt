@@ -146,13 +146,35 @@ fun DownloadsScreen(navController: NavHostController) {
         }
     }
 
+    // 不依赖文件提供方上报的 MIME 类型：不少 Android 文件管理器会把 .lrc
+    // 标成 application/octet-stream 或自定义类型，按 text/* 过滤会漏掉它们。
+    // 先允许系统文件选择器显示文件，再按真实文件名扩展名做白名单校验。
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val id = selectedLocalWork
-        if (id != null) uris.forEach { copyLocalUri(it, id, "audio") }
+        if (id != null) {
+            val accepted = uris.filter { uri ->
+                val name = displayName(uri)
+                isAudioFile(name) && !isVideoFile(name)
+            }
+            accepted.forEach { copyLocalUri(it, id, "audio") }
+            val skipped = uris.size - accepted.size
+            if (skipped > 0) Toast.makeText(context, "已跳过 $skipped 个非音频文件", Toast.LENGTH_SHORT).show()
+            if (uris.isNotEmpty() && accepted.isEmpty()) {
+                Toast.makeText(context, "未识别到支持的音频文件", Toast.LENGTH_LONG).show()
+            }
+        }
     }
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val id = selectedLocalWork
-        if (id != null) uris.forEach { copyLocalUri(it, id, "subtitle") }
+        if (id != null) {
+            val accepted = uris.filter { isSubtitleFile(displayName(it)) }
+            accepted.forEach { copyLocalUri(it, id, "subtitle") }
+            val skipped = uris.size - accepted.size
+            if (skipped > 0) Toast.makeText(context, "已跳过 $skipped 个非字幕文件；支持 LRC、VTT、SRT、ASS、SSA、TXT", Toast.LENGTH_LONG).show()
+            if (uris.isNotEmpty() && accepted.isEmpty()) {
+                Toast.makeText(context, "没有识别到字幕文件，请确认文件名以 .lrc 等字幕扩展名结尾", Toast.LENGTH_LONG).show()
+            }
+        }
     }
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val id = selectedLocalWork
@@ -269,8 +291,8 @@ fun DownloadsScreen(navController: NavHostController) {
         val entries = localMedia.filter { it.workId == localId }.sortedWith { a, b -> naturalCompareTitles(a.title, b.title) }
         Column(Modifier.fillMaxSize()) {
             TopBar(work?.title ?: "本地作品", onBack = { selectedLocalWork = null }, actions = {
-                IconButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }) { Icon(Icons.Filled.Add, "导入音频") }
-                IconButton(onClick = { subtitlePicker.launch(arrayOf("text/*", "application/x-subrip", "application/octet-stream")) }) { Icon(Icons.Filled.Description, "导入字幕") }
+                IconButton(onClick = { audioPicker.launch(arrayOf("*/*")) }) { Icon(Icons.Filled.Add, "导入音频") }
+                IconButton(onClick = { subtitlePicker.launch(arrayOf("*/*")) }) { Icon(Icons.Filled.Description, "导入字幕") }
                 IconButton(onClick = { coverPicker.launch("image/*") }) { Icon(Icons.Filled.Image, "设置封面") }
             })
             if (entries.isEmpty()) EmptyState("导入本地音频和字幕") else LazyColumn(Modifier.fillMaxSize()) {
