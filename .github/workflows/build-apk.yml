@@ -1,0 +1,87 @@
+name: Build and publish Tsukiyo overlay APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'overlay/patches/**'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tsukiyo-overlay-public-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout public overlay patch
+        uses: actions/checkout@v4
+        with:
+          path: overlay
+
+      - name: Checkout pinned Tsukiyo upstream
+        uses: actions/checkout@v4
+        with:
+          repository: Zyakusen/tsukiyo
+          ref: 97d337f69d4801c8b7fa715c3b63cc4dcb01bae1
+          path: tsukiyo
+
+      - name: Apply overlay patch
+        run: cp -a overlay/overlay/patches/. tsukiyo/
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | head -n 1)
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Run unit tests
+        working-directory: tsukiyo
+        run: ./gradlew testDebugUnitTest --no-daemon --console=plain
+
+      - name: Assemble debug APK
+        working-directory: tsukiyo
+        run: ./gradlew assembleDebug --no-daemon --console=plain
+
+      - name: Verify APK
+        id: apk
+        run: |
+          APK="$GITHUB_WORKSPACE/tsukiyo/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          echo "size=$(stat -c%s "$APK")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK build artifact (backup download)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tsukiyo-Overlay-APK
+          path: tsukiyo/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish APK as a GitHub Release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: overlay-build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: Tsukiyo Overlay APK build ${{ github.run_number }}
+          body: |
+            Automated Android debug build.
+            Unit tests passed before APK assembly.
+            This repository contains only the overlay patch layer; upstream source remains maintained by its original owner.
+          files: tsukiyo/app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
