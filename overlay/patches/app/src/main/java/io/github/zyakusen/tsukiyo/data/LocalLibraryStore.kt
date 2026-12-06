@@ -17,7 +17,9 @@ data class LocalMedia(
     val title: String,
     val path: String,
     val type: String,
-    val durationMs: Long
+    val durationMs: Long,
+    // 音频可显式关联本作品中的字幕；旧数据缺少此字段时自动视为未关联。
+    val subtitleId: String? = null
 )
 
 /**
@@ -44,7 +46,7 @@ object LocalLibraryStore {
             ?.let(::JSONArray) ?: JSONArray()
         (0 until array.length()).mapNotNull { i ->
             array.optJSONObject(i)?.let { o ->
-                LocalMedia(o.getString("id"), o.getLong("work"), o.getString("title"), o.getString("path"), o.getString("type"), o.optLong("duration"))
+                LocalMedia(o.getString("id"), o.getLong("work"), o.getString("title"), o.getString("path"), o.getString("type"), o.optLong("duration"), o.optString("subtitleId").takeIf(String::isNotBlank))
             }
         }
     }.getOrDefault(emptyList())
@@ -58,7 +60,7 @@ object LocalLibraryStore {
         val mediaArray = JSONArray().apply {
             media.forEach { m ->
                 put(JSONObject().put("id", m.id).put("work", m.workId).put("title", m.title)
-                    .put("path", m.path).put("type", m.type).put("duration", m.durationMs))
+                    .put("path", m.path).put("type", m.type).put("duration", m.durationMs).put("subtitleId", m.subtitleId ?: ""))
             }
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

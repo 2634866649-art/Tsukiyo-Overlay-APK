@@ -108,6 +108,7 @@ fun DownloadsScreen(navController: NavHostController) {
     var selectedLocalWork by rememberSaveable { mutableStateOf<Long?>(null) }
     var creatingLocalWork by remember { mutableStateOf(false) }
     var localWorkTitle by remember { mutableStateOf("") }
+    var linkSubtitleForAudioId by remember { mutableStateOf<String?>(null) }
 
     fun persistLocal() = LocalLibraryStore.save(context, localWorks, localMedia)
 
@@ -302,25 +303,33 @@ fun DownloadsScreen(navController: NavHostController) {
                             Text(media.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(if (media.type == "audio") "本地音频" else "字幕文件", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (media.type == "audio") IconButton(onClick = {
-                            val audios = entries.filter { it.type == "audio" && File(it.path).exists() }
-                            val queue = audios.map { audio ->
-                                val base = baseName(audio.title)
-                                val sub = entries.firstOrNull { it.type == "subtitle" && baseName(it.title) == base && File(it.path).exists() }
-                                PlayableTrack(
-                                    id = audio.id, title = audio.title, highUrl = Uri.fromFile(File(audio.path)).toString(), lowUrl = null,
-                                    workTitle = work?.title ?: "本地作品", workId = localId, workCode = "local",
-                                    coverUrl = work?.coverPath?.let { Uri.fromFile(File(it)).toString() }, durationMs = audio.durationMs,
-                                    subtitleUrl = sub?.let { Uri.fromFile(File(it.path)).toString() }, isLocal = true
-                                )
+                        if (media.type == "audio") {
+                            IconButton(onClick = {
+                                val audios = entries.filter { it.type == "audio" && File(it.path).exists() }
+                                val subtitles = entries.filter { it.type == "subtitle" && File(it.path).exists() }
+                                val queue = audios.map { audio ->
+                                    val linked = audio.subtitleId?.let { id -> subtitles.firstOrNull { it.id == id } }
+                                    val base = baseName(audio.title)
+                                    val sub = linked ?: subtitles.firstOrNull { baseName(it.title).equals(base, ignoreCase = true) }
+                                        ?: subtitles.singleOrNull()
+                                    PlayableTrack(
+                                        id = audio.id, title = audio.title, highUrl = Uri.fromFile(File(audio.path)).toString(), lowUrl = null,
+                                        workTitle = work?.title ?: "本地作品", workId = localId, workCode = "local",
+                                        coverUrl = work?.coverPath?.let { Uri.fromFile(File(it)).toString() }, durationMs = audio.durationMs,
+                                        subtitleUrl = sub?.let { Uri.fromFile(File(it.path)).toString() }, isLocal = true
+                                    )
+                                }
+                                val start = queue.indexOfFirst { it.id == media.id }.coerceAtLeast(0)
+                                if (queue.isNotEmpty()) {
+                                    val idle = PlayerManager.uiState.value.let { it.currentTrack == null || !it.isPlaying }
+                                    PlayerManager.playQueue(context, queue, start, "high")
+                                    if (idle) navController.navigate(io.github.zyakusen.tsukiyo.ui.navigation.Routes.PLAYER)
+                                }
+                            }) { Icon(Icons.Filled.PlayArrow, "播放") }
+                            IconButton(onClick = { linkSubtitleForAudioId = media.id }) {
+                                Icon(Icons.Filled.Description, "关联字幕")
                             }
-                            val start = queue.indexOfFirst { it.id == media.id }.coerceAtLeast(0)
-                            if (queue.isNotEmpty()) {
-                                val idle = PlayerManager.uiState.value.let { it.currentTrack == null || !it.isPlaying }
-                                PlayerManager.playQueue(context, queue, start, "high")
-                                if (idle) navController.navigate(io.github.zyakusen.tsukiyo.ui.navigation.Routes.PLAYER)
-                            }
-                        }) { Icon(Icons.Filled.PlayArrow, "播放") }
+                        }
                         IconButton(onClick = {
                             File(media.path).delete()
                             localMedia = localMedia.filterNot { it.id == media.id }
@@ -524,6 +533,45 @@ fun DownloadsScreen(navController: NavHostController) {
                 }) { Text("创建") }
             },
             dismissButton = { TextButton(onClick = { creatingLocalWork = false }) { Text("取消") } }
+        )
+    }
+
+    linkSubtitleForAudioId?.let { audioId ->
+        val audio = localMedia.firstOrNull { it.id == audioId && it.type == "audio" }
+        val candidates = localMedia.filter { it.workId == audio?.workId && it.type == "subtitle" && File(it.path).isFile && File(it.path).canRead() }
+        AlertDialog(
+            onDismissRequest = { linkSubtitleForAudioId = null },
+            title = { Text("为音轨关联字幕") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(audio?.title ?: "音频", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (candidates.isEmpty()) {
+                        Text("本作品还没有可用字幕，请先导入 LRC、VTT 或 SRT 文件。")
+                    } else {
+                        candidates.forEach { subtitle ->
+                            TextButton(onClick = {
+                                localMedia = localMedia.map { item ->
+                                    if (item.id == audioId) item.copy(subtitleId = subtitle.id) else item
+                                }
+                                persistLocal()
+                                linkSubtitleForAudioId = null
+                                Toast.makeText(context, "已关联：" + subtitle.title, Toast.LENGTH_SHORT).show()
+                            }) { Text(subtitle.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        localMedia = localMedia.map { if (it.id == audioId) it.copy(subtitleId = null) else it }
+                        persistLocal()
+                        linkSubtitleForAudioId = null
+                        Toast.makeText(context, "已恢复自动匹配", Toast.LENGTH_SHORT).show()
+                    }) { Text("取消关联") }
+                    TextButton(onClick = { linkSubtitleForAudioId = null }) { Text("关闭") }
+                }
+            }
         )
     }
 
