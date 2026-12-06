@@ -1,6 +1,15 @@
 package io.github.zyakusen.tsukiyo.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.OutlinedTextField
+import io.github.zyakusen.tsukiyo.data.LocalLibraryStore
+import io.github.zyakusen.tsukiyo.data.LocalMedia
+import io.github.zyakusen.tsukiyo.data.LocalWork
+import android.media.MediaMetadataRetriever
+import java.util.UUID
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -94,6 +103,70 @@ fun DownloadsScreen(navController: NavHostController) {
     var deleteWorkId by remember { mutableStateOf<Long?>(null) }
     var exportWorkId by remember { mutableStateOf<Long?>(null) }
     var exportItem by remember { mutableStateOf<DownloadItem?>(null) }
+    var localWorks by remember { mutableStateOf(LocalLibraryStore.loadWorks(context)) }
+    var localMedia by remember { mutableStateOf(LocalLibraryStore.loadMedia(context)) }
+    var selectedLocalWork by rememberSaveable { mutableStateOf<Long?>(null) }
+    var creatingLocalWork by remember { mutableStateOf(false) }
+    var localWorkTitle by remember { mutableStateOf("") }
+
+    fun persistLocal() = LocalLibraryStore.save(context, localWorks, localMedia)
+
+    fun displayName(uri: Uri): String {
+        var name: String? = null
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) name = it.getString(0) }
+        }
+        return name?.takeIf { it.isNotBlank() } ?: (uri.lastPathSegment ?: "未命名文件")
+    }
+
+    fun copyLocalUri(uri: Uri, workId: Long, type: String) {
+        val workDir = File(context.filesDir, "local_library/$workId").apply { mkdirs() }
+        val originalName = displayName(uri)
+        val safeName = originalName.replace(Regex("[\\\\/:*?\\"<>|]"), "_")
+        val target = File(workDir, "${UUID.randomUUID()}_${safeName}")
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            } ?: error("无法读取所选文件")
+            var duration = 0L
+            if (type == "audio") {
+                val retriever = MediaMetadataRetriever()
+                runCatching {
+                    retriever.setDataSource(target.absolutePath)
+                    duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                }
+                runCatching { retriever.release() }
+            }
+            localMedia = localMedia + LocalMedia(UUID.randomUUID().toString(), workId, originalName, target.absolutePath, type, duration)
+            persistLocal()
+        }.onFailure {
+            target.delete()
+            Toast.makeText(context, "导入失败：${it.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val id = selectedLocalWork
+        if (id != null) uris.forEach { copyLocalUri(it, id, "audio") }
+    }
+    val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val id = selectedLocalWork
+        if (id != null) uris.forEach { copyLocalUri(it, id, "subtitle") }
+    }
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val id = selectedLocalWork
+        if (id != null && uri != null) {
+            val workDir = File(context.filesDir, "local_library/$id").apply { mkdirs() }
+            val target = File(workDir, "cover_${UUID.randomUUID()}")
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use(input::copyTo) }
+                    ?: error("无法读取封面")
+                localWorks = localWorks.map { if (it.id == id) it.copy(coverPath = target.absolutePath) else it }
+                persistLocal()
+            }.onFailure { target.delete(); Toast.makeText(context, "封面导入失败", Toast.LENGTH_SHORT).show() }
+        }
+    }
 
     fun exportUri(): String? {
         val uri = container.settingsStore.exportDirUri
@@ -192,14 +265,14 @@ fun DownloadsScreen(navController: NavHostController) {
     }
     if (selected == null) {
         Column(Modifier.fillMaxSize()) {
-            TopBar("我的下载")
+            TopBar("我的下载", actions = {\n                IconButton(onClick = { creatingLocalWork = true; localWorkTitle = "" }) { Icon(Icons.Filled.Add, "新建本地作品") }\n            })
             if (downloads.isEmpty()) {
                 EmptyState("暂无下载")
             } else {
                 val groups = downloads.groupBy { it.workId }
                 LazyColumn(Modifier.fillMaxSize()) {
                     groups.forEach { (workId, items) ->
-                        item(key = workId) {
+                        item(key = "download-$workId") {
                             val first = items.firstOrNull()
                             Row(
                                 Modifier.fillMaxWidth().clickable { selectedWork = workId }.padding(12.dp),
@@ -352,7 +425,7 @@ fun DownloadsScreen(navController: NavHostController) {
         }
     }
 
-    previewImage?.let { path ->
+    if (creatingLocalWork) {\n        AlertDialog(\n            onDismissRequest = { creatingLocalWork = false },\n            title = { Text("新建本地作品") },\n            text = { OutlinedTextField(value = localWorkTitle, onValueChange = { localWorkTitle = it }, label = { Text("作品名称") }, singleLine = true) },\n            confirmButton = { TextButton(onClick = {\n                val title = localWorkTitle.trim()\n                if (title.isNotEmpty()) {\n                    val id = System.currentTimeMillis()\n                    localWorks = listOf(LocalWork(id, title, null, id)) + localWorks\n                    persistLocal()\n                    selectedLocalWork = id\n                    creatingLocalWork = false\n                }\n            }) { Text("创建") } },\n            dismissButton = { TextButton(onClick = { creatingLocalWork = false }) { Text("取消") } }\n        )\n    }\n\n    previewImage?.let { path ->
         Dialog(onDismissRequest = { previewImage = null }) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface) {
                 AsyncImage(
