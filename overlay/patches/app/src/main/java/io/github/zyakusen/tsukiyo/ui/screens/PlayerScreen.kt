@@ -314,6 +314,17 @@ fun PlayerScreen(navController: NavHostController) {
                 Icon(Icons.Filled.VolumeUp, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
+            state.subtitleError?.let { message ->
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(message, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { PlayerManager.retrySubtitleLoading() }) { Text("重试") }
+                }
+            }
+
             Text(
                 "队列 ${state.currentIndex + 1}/${state.queueSize} · ${if (state.quality == "high") "高音质" else "流畅"}${if (state.subtitleLines.isNotEmpty()) " · 字幕" else ""}",
                 style = MaterialTheme.typography.labelSmall,

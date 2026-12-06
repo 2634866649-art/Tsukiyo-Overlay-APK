@@ -40,6 +40,7 @@ data class PlayerUiState(
     val subtitleLines: List<LrcLine> = emptyList(),
     val subtitleEnabled: Boolean = true,
     val currentSubtitle: String? = null,
+    val subtitleError: String? = null,
     val volume: Float = 1f
 )
 
@@ -156,7 +157,7 @@ object PlayerManager {
                     fallbackTried = false
                     subtitleLoadGeneration++
                     loadedSubtitleUrl = null
-                    _uiState.value = _uiState.value.copy(subtitleLines = emptyList(), currentSubtitle = null)
+                    _uiState.value = _uiState.value.copy(subtitleLines = emptyList(), currentSubtitle = null, subtitleError = null)
                     publish()
                     handleTrackChange()
                 }
@@ -359,7 +360,11 @@ object PlayerManager {
             subtitleLoadGeneration++
             loadedSubtitleUrl = null
             val lines = parseSubtitle(textOverride.removePrefix("\uFEFF"))
-            _uiState.value = _uiState.value.copy(subtitleLines = lines, currentSubtitle = null)
+            _uiState.value = _uiState.value.copy(
+                subtitleLines = lines,
+                currentSubtitle = null,
+                subtitleError = if (lines.isEmpty()) "字幕文本中没有可识别的时间轴" else null
+            )
             publish()
             return
         }
@@ -369,14 +374,14 @@ object PlayerManager {
         if (url.isNullOrBlank()) {
             subtitleLoadGeneration++
             loadedSubtitleUrl = null
-            _uiState.value = _uiState.value.copy(subtitleLines = emptyList(), currentSubtitle = null)
+            _uiState.value = _uiState.value.copy(subtitleLines = emptyList(), currentSubtitle = null, subtitleError = null)
             return
         }
         if (url == loadedSubtitleUrl) return
 
         val generation = ++subtitleLoadGeneration
         val subtitleSource = url
-        _uiState.value = _uiState.value.copy(subtitleLines = emptyList(), currentSubtitle = null)
+        _uiState.value = _uiState.value.copy(subtitleLines = emptyList(), currentSubtitle = null, subtitleError = null)
         scope.launch {
             val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 runCatching {
@@ -404,14 +409,32 @@ object PlayerManager {
             if (generation != subtitleLoadGeneration || current?.id != trackId || effectiveUrl != subtitleSource) return@launch
             result.onSuccess { lines ->
                 loadedSubtitleUrl = subtitleSource
-                _uiState.value = _uiState.value.copy(subtitleLines = lines, currentSubtitle = null)
+                _uiState.value = _uiState.value.copy(subtitleLines = lines, currentSubtitle = null, subtitleError = null)
                 publish()
             }.onFailure { error ->
                 loadedSubtitleUrl = null
                 android.util.Log.e("PlayerManager", "字幕加载失败：track=$trackId, source=$subtitleSource", error)
-                _uiState.value = _uiState.value.copy(subtitleLines = emptyList(), currentSubtitle = null)
+                val reason = error.message.orEmpty()
+                val userMessage = when {
+                    reason.contains("未识别") -> "没有识别到有效字幕时间轴，请检查字幕格式"
+                    reason.contains("为空") -> "字幕文件为空"
+                    reason.contains("不可读") || reason.contains("地址无效") -> "无法读取字幕文件，请重新导入或更换字幕"
+                    error is java.io.IOException -> "字幕读取失败，请检查文件或网络"
+                    else -> "字幕加载失败，请重新关联字幕后重试"
+                }
+                _uiState.value = _uiState.value.copy(
+                    subtitleLines = emptyList(),
+                    currentSubtitle = null,
+                    subtitleError = userMessage
+                )
             }
         }
+    }
+
+    /** 手动重试当前曲目的字幕读取。 */
+    fun retrySubtitleLoading() {
+        loadedSubtitleUrl = null
+        handleTrackChange()
     }
 
     /**

@@ -83,6 +83,7 @@ import io.github.zyakusen.tsukiyo.ui.components.MiddleEllipsisText
 import io.github.zyakusen.tsukiyo.ui.components.PathEllipsisText
 import io.github.zyakusen.tsukiyo.ui.components.TopBar
 import io.github.zyakusen.tsukiyo.util.baseName
+import io.github.zyakusen.tsukiyo.util.SubtitleMatch
 import io.github.zyakusen.tsukiyo.util.formatSize
 import io.github.zyakusen.tsukiyo.util.isAudioFile
 import io.github.zyakusen.tsukiyo.util.isImageFile
@@ -302,6 +303,21 @@ fun DownloadsScreen(navController: NavHostController) {
                         Column(Modifier.weight(1f)) {
                             Text(media.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(if (media.type == "audio") "本地音频" else "字幕文件", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (media.type == "audio") {
+                                val subtitlesForWork = entries.filter { it.type == "subtitle" && File(it.path).isFile }
+                                val linkedSubtitle = media.subtitleId?.let { id -> subtitlesForWork.firstOrNull { it.id == id } }
+                                val bestTitle = SubtitleMatch.best(media.title, subtitlesForWork.map { it.title })
+                                val automaticSubtitle = bestTitle?.let { title -> subtitlesForWork.firstOrNull { it.title == title } }
+                                    ?: subtitlesForWork.singleOrNull()
+                                val visibleSubtitle = linkedSubtitle ?: automaticSubtitle
+                                Text(
+                                    visibleSubtitle?.let { "字幕：${it.title}" } ?: "字幕：未关联",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (visibleSubtitle == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         if (media.type == "audio") {
                             IconButton(onClick = {
@@ -309,9 +325,9 @@ fun DownloadsScreen(navController: NavHostController) {
                                 val subtitles = entries.filter { it.type == "subtitle" && File(it.path).exists() }
                                 val queue = audios.map { audio ->
                                     val linked = audio.subtitleId?.let { id -> subtitles.firstOrNull { it.id == id } }
-                                    val base = baseName(audio.title)
-                                    val sub = linked ?: subtitles.firstOrNull { baseName(it.title).equals(base, ignoreCase = true) }
-                                        ?: subtitles.singleOrNull()
+                                    val matchedTitle = SubtitleMatch.best(audio.title, subtitles.map { it.title })
+                                    val matched = matchedTitle?.let { title -> subtitles.firstOrNull { it.title == title } }
+                                    val sub = linked ?: matched ?: subtitles.singleOrNull()
                                     PlayableTrack(
                                         id = audio.id, title = audio.title, highUrl = Uri.fromFile(File(audio.path)).toString(), lowUrl = null,
                                         workTitle = work?.title ?: "本地作品", workId = localId, workCode = "local",
