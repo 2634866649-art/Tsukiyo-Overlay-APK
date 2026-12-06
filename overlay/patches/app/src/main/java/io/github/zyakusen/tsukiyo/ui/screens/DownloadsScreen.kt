@@ -123,7 +123,7 @@ fun DownloadsScreen(navController: NavHostController) {
     fun copyLocalUri(uri: Uri, workId: Long, type: String) {
         val workDir = File(context.filesDir, "local_library/$workId").apply { mkdirs() }
         val originalName = displayName(uri)
-        val safeName = originalName.replace(Regex("[\\\\/:*?\\"<>|]"), "_")
+        val safeName = originalName.replace(Regex("""[\\/:*?"<>|]"""), "_")
         val target = File(workDir, "${UUID.randomUUID()}_${safeName}")
         runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -160,7 +160,7 @@ fun DownloadsScreen(navController: NavHostController) {
             val workDir = File(context.filesDir, "local_library/$id").apply { mkdirs() }
             val target = File(workDir, "cover_${UUID.randomUUID()}")
             runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use(input::copyTo) }
+                context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
                     ?: error("无法读取封面")
                 localWorks = localWorks.map { if (it.id == id) it.copy(coverPath = target.absolutePath) else it }
                 persistLocal()
@@ -260,17 +260,76 @@ fun DownloadsScreen(navController: NavHostController) {
     }
 
     val selected = selectedWork
-    BackHandler(enabled = selected != null) {
-        selectedWork = null
+    BackHandler(enabled = selected != null || selectedLocalWork != null) {
+        if (selectedLocalWork != null) selectedLocalWork = null else selectedWork = null
     }
-    if (selected == null) {
+    if (selectedLocalWork != null) {
+        val localId = selectedLocalWork!!
+        val work = localWorks.firstOrNull { it.id == localId }
+        val entries = localMedia.filter { it.workId == localId }.sortedWith { a, b -> naturalCompareTitles(a.title, b.title) }
         Column(Modifier.fillMaxSize()) {
-            TopBar("我的下载", actions = {\n                IconButton(onClick = { creatingLocalWork = true; localWorkTitle = "" }) { Icon(Icons.Filled.Add, "新建本地作品") }\n            })
-            if (downloads.isEmpty()) {
-                EmptyState("暂无下载")
+            TopBar(work?.title ?: "本地作品", onBack = { selectedLocalWork = null }, actions = {
+                IconButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }) { Icon(Icons.Filled.Add, "导入音频") }
+                IconButton(onClick = { subtitlePicker.launch(arrayOf("text/*", "application/x-subrip", "application/octet-stream")) }) { Icon(Icons.Filled.Description, "导入字幕") }
+                IconButton(onClick = { coverPicker.launch("image/*") }) { Icon(Icons.Filled.Image, "设置封面") }
+            })
+            if (entries.isEmpty()) EmptyState("导入本地音频和字幕") else LazyColumn(Modifier.fillMaxSize()) {
+                items(entries, key = { it.id }) { media ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(media.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(if (media.type == "audio") "本地音频" else "字幕文件", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (media.type == "audio") IconButton(onClick = {
+                            val audios = entries.filter { it.type == "audio" && File(it.path).exists() }
+                            val queue = audios.map { audio ->
+                                val base = baseName(audio.title)
+                                val sub = entries.firstOrNull { it.type == "subtitle" && baseName(it.title) == base && File(it.path).exists() }
+                                PlayableTrack(
+                                    id = audio.id, title = audio.title, highUrl = Uri.fromFile(File(audio.path)).toString(), lowUrl = null,
+                                    workTitle = work?.title ?: "本地作品", workId = localId, workCode = "local",
+                                    coverUrl = work?.coverPath?.let { Uri.fromFile(File(it)).toString() }, durationMs = audio.durationMs,
+                                    subtitleUrl = sub?.let { Uri.fromFile(File(it.path)).toString() }, isLocal = true
+                                )
+                            }
+                            val start = queue.indexOfFirst { it.id == media.id }.coerceAtLeast(0)
+                            if (queue.isNotEmpty()) {
+                                val idle = PlayerManager.uiState.value.let { it.currentTrack == null || !it.isPlaying }
+                                PlayerManager.playQueue(context, queue, start, "high")
+                                if (idle) navController.navigate(io.github.zyakusen.tsukiyo.ui.navigation.Routes.PLAYER)
+                            }
+                        }) { Icon(Icons.Filled.PlayArrow, "播放") }
+                        IconButton(onClick = {
+                            File(media.path).delete()
+                            localMedia = localMedia.filterNot { it.id == media.id }
+                            persistLocal()
+                        }) { Icon(Icons.Filled.Delete, "删除文件") }
+                    }
+                }
+            }
+        }
+    } else if (selected == null) {
+        Column(Modifier.fillMaxSize()) {
+            TopBar("我的下载", actions = {
+                IconButton(onClick = { creatingLocalWork = true; localWorkTitle = "" }) { Icon(Icons.Filled.Add, "新建本地作品") }
+            })
+            if (downloads.isEmpty() && localWorks.isEmpty()) {
+                EmptyState("暂无下载或本地作品")
             } else {
                 val groups = downloads.groupBy { it.workId }
                 LazyColumn(Modifier.fillMaxSize()) {
+                    items(localWorks, key = { "local-${it.id}" }) { local ->
+                        val count = localMedia.count { it.workId == local.id }
+                        Row(Modifier.fillMaxWidth().clickable { selectedLocalWork = local.id }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CoverImage(local.coverPath?.let { Uri.fromFile(File(it)).toString() }, Modifier.size(52.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(local.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                                Text("本地作品 · $count 个文件", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     groups.forEach { (workId, items) ->
                         item(key = "download-$workId") {
                             val first = items.firstOrNull()
@@ -425,7 +484,28 @@ fun DownloadsScreen(navController: NavHostController) {
         }
     }
 
-    if (creatingLocalWork) {\n        AlertDialog(\n            onDismissRequest = { creatingLocalWork = false },\n            title = { Text("新建本地作品") },\n            text = { OutlinedTextField(value = localWorkTitle, onValueChange = { localWorkTitle = it }, label = { Text("作品名称") }, singleLine = true) },\n            confirmButton = { TextButton(onClick = {\n                val title = localWorkTitle.trim()\n                if (title.isNotEmpty()) {\n                    val id = System.currentTimeMillis()\n                    localWorks = listOf(LocalWork(id, title, null, id)) + localWorks\n                    persistLocal()\n                    selectedLocalWork = id\n                    creatingLocalWork = false\n                }\n            }) { Text("创建") } },\n            dismissButton = { TextButton(onClick = { creatingLocalWork = false }) { Text("取消") } }\n        )\n    }\n\n    previewImage?.let { path ->
+    if (creatingLocalWork) {
+        AlertDialog(
+            onDismissRequest = { creatingLocalWork = false },
+            title = { Text("新建本地作品") },
+            text = { OutlinedTextField(value = localWorkTitle, onValueChange = { localWorkTitle = it }, label = { Text("作品名称") }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val title = localWorkTitle.trim()
+                    if (title.isNotEmpty()) {
+                        val id = System.currentTimeMillis()
+                        localWorks = listOf(LocalWork(id, title, null, id)) + localWorks
+                        persistLocal()
+                        selectedLocalWork = id
+                        creatingLocalWork = false
+                    }
+                }) { Text("创建") }
+            },
+            dismissButton = { TextButton(onClick = { creatingLocalWork = false }) { Text("取消") } }
+        )
+    }
+
+    previewImage?.let { path ->
         Dialog(onDismissRequest = { previewImage = null }) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface) {
                 AsyncImage(
