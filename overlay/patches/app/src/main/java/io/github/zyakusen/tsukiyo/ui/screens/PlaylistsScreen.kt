@@ -161,6 +161,34 @@ fun FavoritesScreen(navController: NavHostController) {
     }
 }
 
+/**
+ * The API is paged independently of the local 20-item presentation pages.
+ * Read every server page so the local grid/list pagination does not silently
+ * stop at the first 100 playlists.
+ */
+private suspend fun loadAllPlaylists(
+    container: io.github.zyakusen.tsukiyo.data.AppContainer
+): List<Playlist> {
+    val pageSize = 100
+    val all = mutableListOf<Playlist>()
+    var page = 1
+    var totalCount: Int? = null
+
+    while (page <= 100) {
+        val response = container.repository.getPlaylists(page = page, pageSize = pageSize)
+        val batch = response.playlists.orEmpty()
+        if (batch.isEmpty()) break
+        all += batch
+        totalCount = response.pagination?.totalCount ?: totalCount
+        val effectivePageSize = response.pagination?.pageSize?.takeIf { it > 0 } ?: pageSize
+        if (totalCount != null && all.size >= totalCount) break
+        if (batch.size < effectivePageSize) break
+        page++
+    }
+
+    return all.distinctBy { it.id ?: it.name.orEmpty() }
+}
+
 @Composable
 fun PlaylistsScreen(navController: NavHostController) {
     val container = LocalContainer.current
@@ -182,7 +210,7 @@ fun PlaylistsScreen(navController: NavHostController) {
 
     fun refresh() {
         scope.launch {
-            runCatching { container.repository.getPlaylists(pageSize = 100).playlists ?: emptyList() }
+            runCatching { loadAllPlaylists(container) }
                 .onSuccess {
                     playlists = it
                     val lastPage = ((it.size + 19) / 20).coerceAtLeast(1)
@@ -210,7 +238,7 @@ fun PlaylistsScreen(navController: NavHostController) {
     LaunchedEffect(auth.isRealUser) {
         if (auth.isRealUser) {
             loading = true
-            runCatching { container.repository.getPlaylists(pageSize = 100).playlists ?: emptyList() }
+            runCatching { loadAllPlaylists(container) }
                 .onSuccess {
                     playlists = it
                     val lastPage = ((it.size + 19) / 20).coerceAtLeast(1)
