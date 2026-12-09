@@ -168,18 +168,22 @@ object PlayerManager {
             })
         }
         player = p
-        // 若播放器曾被释放而队列仍在（如后台暂停后服务被回收），自动恢复队列与进度
-        if (currentQueue.isNotEmpty()) {
-            val idx = lastIndex.coerceIn(0, currentQueue.lastIndex)
-            val pos = lastPositionMs.coerceAtLeast(0L)
-            p.setMediaItems(currentQueue.map { buildMediaItem(it) }, idx, pos)
-            p.prepare()
-            ensureSession(context)
-            startForegroundService(context)
-            startTicker()
-            publish()
-        }
         return p
+    }
+
+    /**
+     * Called after PlaybackService has created/registered its session. Keep player creation
+     * side-effect free: restoring here avoids ensurePlayer -> ensureSession recursion and
+     * duplicate MediaSession instances during service startup.
+     */
+    fun restoreQueueAfterServiceCreated(context: Context) {
+        val p = ensurePlayer(context)
+        if (currentQueue.isEmpty() || p.mediaItemCount > 0) return
+        val index = lastIndex.coerceIn(0, currentQueue.lastIndex)
+        p.setMediaItems(currentQueue.map { buildMediaItem(it) }, index, lastPositionMs.coerceAtLeast(0L))
+        p.prepare()
+        startTicker()
+        publish()
     }
 
     fun ensureSession(context: Context): MediaSession {
@@ -210,10 +214,10 @@ object PlayerManager {
         lastPositionMs = 0L
         val p = ensurePlayer(context)
         ensureSession(context)
-        startForegroundService(context)
         val items = queue.map { buildMediaItem(it) }
         p.setMediaItems(items, startIndex, 0L)
         p.prepare()
+        startForegroundService(context)
         p.play()
         startTicker()
         handleTrackChange()
@@ -262,6 +266,7 @@ object PlayerManager {
 
     fun togglePlay(context: Context) {
         val p = ensurePlayer(context)
+        ensureSession(context)
         if (p.isPlaying) {
             p.pause()
             publish()
