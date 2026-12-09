@@ -73,6 +73,7 @@ jobs:
           retention-days: 30
 
       - name: Publish APK as a GitHub Release asset
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: overlay-build-${{ github.run_number }}-${{ github.run_attempt }}
