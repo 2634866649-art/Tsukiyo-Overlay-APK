@@ -41,6 +41,7 @@ data class PlayerUiState(
     val subtitleLines: List<LrcLine> = emptyList(),
     val subtitleEnabled: Boolean = true,
     val currentSubtitle: String? = null,
+    val subtitleStatus: String? = null,
     val volume: Float = 1f
 )
 
@@ -387,14 +388,23 @@ object PlayerManager {
         val url = override ?: savedOverride ?: track?.subtitleUrl
         if (url.isNullOrBlank()) {
             loadedSubtitleUrl = null
-            _uiState.value = _uiState.value.copy(subtitleLines = emptyList(), currentSubtitle = null)
+            _uiState.value = _uiState.value.copy(
+                subtitleLines = emptyList(),
+                currentSubtitle = null,
+                subtitleStatus = if (track == null) null else "当前音频没有关联字幕"
+            )
             return
         }
         if (url == loadedSubtitleUrl) return
         loadedSubtitleUrl = url
+        _uiState.value = _uiState.value.copy(
+            subtitleLines = emptyList(),
+            currentSubtitle = null,
+            subtitleStatus = "正在读取字幕…"
+        )
         val subtitleSource = url
         scope.launch(Dispatchers.IO) {
-            val content = runCatching {
+            val readResult = runCatching {
                 when {
                     subtitleSource.startsWith("file://") -> {
                         val f = java.io.File(Uri.parse(subtitleSource).path ?: "")
@@ -412,11 +422,21 @@ object PlayerManager {
                         }
                     }
                 }
-            }.getOrNull()
+            }
+            val content = readResult.getOrNull()
             val lines = if (content.isNullOrBlank()) emptyList() else parseSubtitle(content)
+            val status = when {
+                readResult.isFailure -> "字幕读取失败：" + (readResult.exceptionOrNull()?.message ?: "未知错误")
+                lines.isEmpty() -> "未识别到字幕内容，支持 LRC / SRT / VTT"
+                else -> "字幕已加载 · " + lines.size + " 条"
+            }
             // 避免慢速读取的上一首字幕在切歌后覆盖当前字幕。
             if (currentTrack()?.id == track?.id && loadedSubtitleUrl == subtitleSource) {
-                _uiState.value = _uiState.value.copy(subtitleLines = lines, currentSubtitle = null)
+                _uiState.value = _uiState.value.copy(
+                    subtitleLines = lines,
+                    currentSubtitle = null,
+                    subtitleStatus = status
+                )
                 publish()
             }
         }
