@@ -331,6 +331,15 @@ fun PlayerScreen(navController: NavHostController) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
+            state.subtitleStatus?.takeIf { it.isNotBlank() }?.let { message ->
+                Text(
+                    message,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (message.startsWith("字幕读取失败") || message.startsWith("未识别"))
+                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 2.dp)
+                )
+            }
             Spacer(Modifier.height(8.dp))
         }
     }
