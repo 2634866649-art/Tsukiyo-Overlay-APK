@@ -194,6 +194,10 @@ fun PlaylistsScreen(navController: NavHostController) {
         Toast.makeText(context, "已复制链接", Toast.LENGTH_SHORT).show()
     }
 
+    LaunchedEffect(gridPage) {
+        gridState.scrollToItem(0)
+    }
+
     LaunchedEffect(auth.isRealUser) {
         if (auth.isRealUser) {
             loading = true
