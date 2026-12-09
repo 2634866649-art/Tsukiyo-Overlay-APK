@@ -157,7 +157,7 @@ fun parseSubtitle(content: String): List<LrcLine> {
 /** 将 WebVTT / SRT 文本转换为 LRC 文本（时间戳换算为 [mm:ss.xx]，多行文本合并为一行）。 */
 fun vttToLrc(content: String): String {
     // SRT 的时间戳用逗号分隔毫秒（00:00:01,000），这里与点号一起兼容
-    val timeTag = Regex("""(\d{2}):(\d{2}):(\d{2})[.,](\d{3})\s*-->""")
+    val timeTag = Regex("""(?:(\d{2,}):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->""")
     val out = StringBuilder()
     var cueStart: Long? = null
     val cueText = StringBuilder()
