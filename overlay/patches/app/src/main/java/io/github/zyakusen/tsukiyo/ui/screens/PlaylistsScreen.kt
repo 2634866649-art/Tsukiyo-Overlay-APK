@@ -189,11 +189,11 @@ fun PlaylistsScreen(navController: NavHostController) {
     var newPage by rememberSaveable { mutableIntStateOf(prefs.getInt("new_page", 1).coerceAtLeast(1)) }
     var oldPage by rememberSaveable { mutableIntStateOf(prefs.getInt("old_page", 1).coerceAtLeast(1)) }
     val newGridState = rememberLazyStaggeredGridState(
-        initialFirstVisibleItemIndex = prefs.getInt("new_index", 0).coerceAtLeast(0),
+        initialFirstVisibleItemIndex = prefs.getInt("new_index", 0).coerceIn(0, 19),
         initialFirstVisibleItemScrollOffset = prefs.getInt("new_offset", 0).coerceAtLeast(0)
     )
     val oldListState = rememberLazyListState(
-        initialFirstVisibleItemIndex = prefs.getInt("old_index", 0).coerceAtLeast(0),
+        initialFirstVisibleItemIndex = prefs.getInt("old_index", 0).coerceIn(0, 19),
         initialFirstVisibleItemScrollOffset = prefs.getInt("old_offset", 0).coerceAtLeast(0)
     )
     var lastNewPage by remember { mutableIntStateOf(newPage) }
