@@ -61,14 +61,14 @@ class SubtitleParserTest {
         )
 
         assertEquals(2, parsed.size)
-        assertEquals("first line\\ncontinuation", parsed[0].text)
-        assertEquals("Japanese\\nChinese", parsed[1].text)
+        assertEquals("first line\ncontinuation", parsed[0].text)
+        assertEquals("Japanese\nChinese", parsed[1].text)
         assertEquals(5_000L, parsed[1].timeMs)
     }
 
     @Test
     fun lrcContinuationLinesCanBeTranslatedWithoutLosingStructure() {
-        val source = "[00:01.00]おはよう\\n今日もよろしく\\n[00:05.00]おやすみ"
+        val source = "[00:01.00]おはよう\n今日もよろしく\n[00:05.00]おやすみ"
         val extracted = SubtitleTranslate.extract("lrc", source)
         assertEquals(listOf("おはよう", "今日もよろしく", "おやすみ"), extracted)
         val rebuilt = SubtitleTranslate.rebuild(
@@ -76,7 +76,7 @@ class SubtitleParserTest {
             source,
             listOf("早上好", "今天也请多关照", "晚安")
         )
-        assertEquals("[00:01.00]早上好\\n今天也请多关照\\n[00:05.00]晚安", rebuilt)
+        assertEquals("[00:01.00]早上好\n今天也请多关照\n[00:05.00]晚安", rebuilt)
     }
 
     @Test
