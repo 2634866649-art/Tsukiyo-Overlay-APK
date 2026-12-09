@@ -92,6 +92,20 @@ fun PlayerScreen(navController: NavHostController) {
     var showSleepDialog by remember { mutableStateOf(false) }
     val sleepRemainingMs by PlayerManager.sleepRemainingMs.collectAsState()
     val scope = rememberCoroutineScope()
+    val localSubtitleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            PlayerManager.setSubtitleOverride(uri.toString())
+            Toast.makeText(context, "已关联本地字幕；播放时将按时间轴同步", Toast.LENGTH_LONG).show()
+        }
+    }
 
     val overlayPrefs = remember(context) {
         context.getSharedPreferences(PlaybackService.PREFS_NAME, 0)
@@ -273,6 +287,9 @@ fun PlayerScreen(navController: NavHostController) {
                     )
                 }
                 Spacer(Modifier.width(4.dp))
+                TextButton(
+                    onClick = { localSubtitleLauncher.launch(arrayOf("*/*")) }
+                ) { Text("导入字幕") }
                 TextButton(
                     onClick = {
                         if (overlayEnabled) {
