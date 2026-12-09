@@ -33,6 +33,41 @@ class LegacyImportManager(
     private val appContext = context.applicationContext
     private val downloadDir = File(appContext.getExternalFilesDir(null), "asmr_downloads").apply { mkdirs() }
 
+    /**
+     * Imports individually selected local audio/subtitle/cover files into one local collection.
+     * Files are copied into app-owned storage so playback remains available after picker grants expire.
+     */
+    suspend fun importFiles(fileUris: List<Uri>, workTitle: String = "本地导入"): LegacyImportSummary =
+        withContext(Dispatchers.IO) {
+            val entries = fileUris.mapNotNull { uri ->
+                DocumentFile.fromSingleUri(appContext, uri)?.takeIf { it.isFile }
+            }.filter { doc ->
+                val name = doc.name ?: return@filter false
+                isAudioFile(name) || isSubtitleFile(name) || isImageFile(name)
+            }
+            if (entries.isEmpty()) throw IOException("没有选择可导入的音频、字幕或图片文件")
+
+            val workId = stableLong("work:$workTitle")
+            val images = mutableMapOf<String, String>()
+            var imported = 0
+            var skipped = 0
+            var failed = 0
+            for (doc in entries.filter { isImageFile(it.name ?: "") }) {
+                runCatching { copyEntry(doc, doc.name ?: "cover", workTitle, workId, null) }
+                    .onSuccess { copied ->
+                        if (copied.inserted) imported++ else skipped++
+                        images[""] = Uri.fromFile(copied.file).toString()
+                    }
+                    .onFailure { failed++ }
+            }
+            for (doc in entries.filterNot { isImageFile(it.name ?: "") }) {
+                runCatching { copyEntry(doc, doc.name ?: "imported_file", workTitle, workId, images[""]) }
+                    .onSuccess { copied -> if (copied.inserted) imported++ else skipped++ }
+                    .onFailure { failed++ }
+            }
+            LegacyImportSummary(1, imported, skipped, failed)
+        }
+
     suspend fun importTree(treeUri: Uri): LegacyImportSummary = withContext(Dispatchers.IO) {
         val root = DocumentFile.fromTreeUri(appContext, treeUri)
             ?: throw IOException("无法读取所选目录")
