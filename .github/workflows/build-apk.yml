@@ -74,7 +74,7 @@ jobs:
           test -s "$APK"
           BADGING="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | head -n 1)"
           echo "$BADGING"
-          if [[ "$BADGING" != *"package: name='io.github.zyakusen.tsukiyo.debug' versionCode='1' versionName='1.5.0-debug'"* ]]; then
+          if [[ "$BADGING" != *"package: name='io.github.zyakusen.tsukiyo.debug' versionCode='1' versionName='1.5.0-debug-overlay-test'"* ]]; then
             echo "::error::Debug APK package identity is not isolated."
             exit 1
           fi
