@@ -1,8 +1,11 @@
 package io.github.zyakusen.tsukiyo.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,6 +68,7 @@ import androidx.navigation.NavHostController
 import coil.compose.AsyncImage
 import io.github.zyakusen.tsukiyo.data.entity.DownloadItem
 import io.github.zyakusen.tsukiyo.download.ExportOptions
+import io.github.zyakusen.tsukiyo.download.LegacyImportManager
 import io.github.zyakusen.tsukiyo.player.PlayableTrack
 import io.github.zyakusen.tsukiyo.player.PlayerManager
 import io.github.zyakusen.tsukiyo.ui.LocalContainer
@@ -94,6 +98,38 @@ fun DownloadsScreen(navController: NavHostController) {
     var deleteWorkId by remember { mutableStateOf<Long?>(null) }
     var exportWorkId by remember { mutableStateOf<Long?>(null) }
     var exportItem by remember { mutableStateOf<DownloadItem?>(null) }
+
+    // 从 Build 18 导出的作品文件夹恢复音频、字幕和封面。
+    // SAF 授权只在用户明确选择目录后申请，不使用宽泛存储权限。
+    val importLegacyTree = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            scope.launch {
+                runCatching {
+                    LegacyImportManager(context, container.database.downloadDao()).importTree(treeUri)
+                }.onSuccess { summary ->
+                    Toast.makeText(
+                        context,
+                        "导入完成：\${summary.works} 个作品，\${summary.imported} 个文件，跳过 \${summary.skipped} 个，失败 \${summary.failed} 个",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure { error ->
+                    Toast.makeText(
+                        context,
+                        "导入失败：\${error.message ?: "无法读取所选目录"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
 
     fun exportUri(): String? {
         val uri = container.settingsStore.exportDirUri
@@ -192,7 +228,14 @@ fun DownloadsScreen(navController: NavHostController) {
     }
     if (selected == null) {
         Column(Modifier.fillMaxSize()) {
-            TopBar("我的下载")
+            TopBar(
+                "我的下载",
+                actions = {
+                    IconButton(onClick = { importLegacyTree.launch(null) }) {
+                        Icon(Icons.Filled.UploadFile, contentDescription = "导入旧版资源")
+                    }
+                }
+            )
             if (downloads.isEmpty()) {
                 EmptyState("暂无下载")
             } else {
