@@ -99,7 +99,7 @@ class PlayableTest {
     }
 
     @Test
-    fun \`WebVTT parser accepts minute second timestamps without hours\`() {
+    fun `WebVTT parser accepts minute second timestamps without hours`() {
         val lines = parseSubtitle("WEBVTT\n\n01:23.456 --> 01:25.000\nhello")
         assertEquals(1, lines.size)
         assertEquals(83_456L, lines.single().timeMs)
@@ -107,7 +107,7 @@ class PlayableTest {
     }
 
     @Test
-    fun \`ASS parser reads dialogue events and strips formatting tags\`() {
+    fun `ASS parser reads dialogue events and strips formatting tags`() {
         val content = """
             [Script Info]
             Title: sample
@@ -122,7 +122,7 @@ class PlayableTest {
     }
 
     @Test
-    fun \`SSA parser supports custom event field order\`() {
+    fun `SSA parser supports custom event field order`() {
         val content = """
             [Events]
             Format: Start, End, Text, Layer, Style
