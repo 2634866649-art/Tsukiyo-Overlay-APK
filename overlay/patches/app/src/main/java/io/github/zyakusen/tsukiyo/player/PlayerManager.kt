@@ -508,7 +508,9 @@ object PlayerManager {
         val currentSubtitle = if (_uiState.value.subtitleEnabled) {
             val lines = _uiState.value.subtitleLines
             val idx = currentLrcIndex(lines, positionMs)
-            if (idx >= 0) lines[idx].text else null
+            lines.getOrNull(idx)
+                ?.takeIf { it.endMs == null || positionMs < it.endMs }
+                ?.text
         } else null
 
         _uiState.value = _uiState.value.copy(
