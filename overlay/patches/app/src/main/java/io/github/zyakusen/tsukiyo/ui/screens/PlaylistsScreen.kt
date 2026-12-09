@@ -166,8 +166,8 @@ fun PlaylistsScreen(navController: NavHostController) {
     val container = LocalContainer.current
     val context = LocalContext.current
     val auth by container.authManager.state.collectAsState()
-    val prefs = remember(context) { context.getSharedPreferences("playlist_layout", Context.MODE_PRIVATE) }
-    var gridMode by rememberSaveable { mutableStateOf(prefs.getBoolean("grid_mode", false)) }
+    val settings by container.settingsStore.state.collectAsState()
+    val gridMode = settings.playlistGridMode
     var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var creating by remember { mutableStateOf(false) }
