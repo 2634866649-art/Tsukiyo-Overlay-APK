@@ -34,11 +34,12 @@ jobs:
       - name: Apply overlay patch
         run: |
           cp -a overlay/overlay/patches/. tsukiyo/
-          # Debug artifacts must never masquerade as or overwrite the user's original app.
+          # Force an isolated debug identity, overriding the upstream debug suffix.
           sed -i \
-            -e 's/applicationId = "io.github.zyakusen.tsukiyo"/applicationId = "io.github.zyakusen.tsukiyo.debug"/' \
-            -e 's/versionCode = 13/versionCode = 1/' \
-            -e 's/versionName = "1.5.0"/versionName = "1.5.0-debug"/' \
+            -e 's/applicationId = "io.github.zyakusen.tsukiyo.migration"/applicationId = "io.github.zyakusen.tsukiyo.debug"/' \
+            -e 's/applicationIdSuffix = ".test"/applicationIdSuffix = ""/' \
+            -e 's/versionCode = 1/versionCode = 1/' \
+            -e 's/versionName = "1.0.0"/versionName = "1.5.0-debug"/' \
             tsukiyo/app/build.gradle.kts
           sed -i 's#<string name="app_name">月夜</string>#<string name="app_name">月夜（调试版）</string>#' \
             tsukiyo/app/src/main/res/values/strings.xml
