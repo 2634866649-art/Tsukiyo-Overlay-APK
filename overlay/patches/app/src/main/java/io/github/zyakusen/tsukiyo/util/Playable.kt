@@ -149,9 +149,17 @@ fun parseAss(content: String): List<LrcLine> {
     val lines = mutableListOf<LrcLine>()
     val timestamp = Regex("""(\d+):(\d{2}):(\d{2})[.](\d{2,3})""")
     var format = listOf("layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text")
+    var inEventsSection = false
 
     for (raw in content.removePrefix("\uFEFF").lineSequence()) {
         val line = raw.trim()
+        if (line.startsWith("[") && line.endsWith("]")) {
+            inEventsSection = line.equals("[Events]", ignoreCase = true)
+            continue
+        }
+        // ASS/SSA may contain unrelated Format declarations in Script Info or Styles.
+        // Only the Events section defines the columns used by Dialogue records.
+        if (!inEventsSection) continue
         if (line.startsWith("Format:", ignoreCase = true)) {
             val declared = line.substringAfter(':').split(',').map { it.trim().lowercase() }
             if (declared.any { it == "start" } && declared.any { it == "text" }) format = declared
