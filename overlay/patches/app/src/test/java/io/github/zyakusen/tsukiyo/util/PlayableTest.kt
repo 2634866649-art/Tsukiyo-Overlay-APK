@@ -122,6 +122,23 @@ class PlayableTest {
     }
 
     @Test
+    fun `ASS parser ignores format declarations outside Events section`() {
+        val content = """
+            [Script Info]
+            Format: Start, Text
+            [V4+ Styles]
+            Format: Name, Fontname, Fontsize
+            [Events]
+            Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+            Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,event text
+        """.trimIndent()
+        val lines = parseSubtitle(content)
+        assertEquals(1, lines.size)
+        assertEquals(1000L, lines.single().timeMs)
+        assertEquals("event text", lines.single().text)
+    }
+
+    @Test
     fun `SSA parser supports custom event field order`() {
         val content = """
             [Events]
