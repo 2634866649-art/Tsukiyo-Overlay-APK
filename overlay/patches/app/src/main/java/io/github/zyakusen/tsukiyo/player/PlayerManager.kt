@@ -266,6 +266,10 @@ object PlayerManager {
             return
         }
         // 被其他应用抢占焦点或服务重建后，恢复可播放状态并沿用当前队列与进度。
+        if (p.mediaItemCount == 0 && currentQueue.isNotEmpty()) {
+            val index = lastIndex.coerceIn(0, currentQueue.lastIndex)
+            p.setMediaItems(currentQueue.map { buildMediaItem(it) }, index, lastPositionMs.coerceAtLeast(0L))
+        }
         when (p.playbackState) {
             Player.STATE_IDLE -> p.prepare()
             Player.STATE_ENDED -> p.seekToDefaultPosition()
