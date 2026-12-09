@@ -90,7 +90,9 @@ import io.github.zyakusen.tsukiyo.util.isImageFile
 import io.github.zyakusen.tsukiyo.util.isSubtitleFile
 import io.github.zyakusen.tsukiyo.util.isVideoFile
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DownloadsScreen(navController: NavHostController) {
@@ -123,28 +125,43 @@ fun DownloadsScreen(navController: NavHostController) {
     }
 
     fun copyLocalUri(uri: Uri, workId: Long, type: String) {
-        val workDir = File(context.filesDir, "local_library/$workId").apply { mkdirs() }
         val originalName = displayName(uri)
-        val safeName = originalName.replace(Regex("""[\\/:*?"<>|]"""), "_")
-        val target = File(workDir, "${UUID.randomUUID()}_${safeName}")
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
-            } ?: error("无法读取所选文件")
-            var duration = 0L
-            if (type == "audio") {
-                val retriever = MediaMetadataRetriever()
+        // Audio files can be very large. Never copy or inspect them on Compose's main thread:
+        // doing so can freeze the UI long enough for Android to report an ANR or kill the app.
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val workDir = File(context.filesDir, "local_library/$workId").apply { mkdirs() }
+                val safeName = originalName.replace(Regex("""[\\/:*?"<>|]"""), "_")
+                val target = File(workDir, "${UUID.randomUUID()}_${safeName}")
                 runCatching {
-                    retriever.setDataSource(target.absolutePath)
-                    duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("无法读取所选文件")
+                    check(target.isFile && target.length() > 0L) { "所选文件为空或无法完整读取" }
+                    var duration = 0L
+                    if (type == "audio") {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            runCatching {
+                                retriever.setDataSource(target.absolutePath)
+                                duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                            }
+                        } finally {
+                            runCatching { retriever.release() }
+                        }
+                    }
+                    LocalMedia(UUID.randomUUID().toString(), workId, originalName, target.absolutePath, type, duration)
+                }.onFailure {
+                    target.delete()
                 }
-                runCatching { retriever.release() }
             }
-            localMedia = localMedia + LocalMedia(UUID.randomUUID().toString(), workId, originalName, target.absolutePath, type, duration)
-            persistLocal()
-        }.onFailure {
-            target.delete()
-            Toast.makeText(context, "导入失败：${it.message}", Toast.LENGTH_LONG).show()
+            result.onSuccess { media ->
+                localMedia = localMedia + media
+                persistLocal()
+                Toast.makeText(context, "已导入：${media.title}", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "导入失败：${it.message}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -321,7 +338,11 @@ fun DownloadsScreen(navController: NavHostController) {
                         }
                         if (media.type == "audio") {
                             IconButton(onClick = {
-                                val audios = entries.filter { it.type == "audio" && File(it.path).exists() }
+                                val audios = entries.filter {
+                                    it.type == "audio" && File(it.path).let { file ->
+                                        file.isFile && file.canRead() && file.length() > 0L
+                                    }
+                                }
                                 val subtitles = entries.filter { it.type == "subtitle" && File(it.path).exists() }
                                 val queue = audios.map { audio ->
                                     val linked = audio.subtitleId?.let { id -> subtitles.firstOrNull { it.id == id } }
