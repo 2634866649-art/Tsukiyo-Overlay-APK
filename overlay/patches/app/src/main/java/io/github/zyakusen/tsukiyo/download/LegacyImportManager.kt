@@ -49,7 +49,6 @@ class LegacyImportManager(
 
             val workId = stableLong("work:$workTitle")
             var coverUri: String? = null
-            var preferredCoverFound = false
             var imported = 0
             var skipped = 0
             var failed = 0
@@ -61,14 +60,10 @@ class LegacyImportManager(
                     if (copied.inserted) imported++ else skipped++
                     val candidateUri = Uri.fromFile(copied.file).toString()
                     val preferred = doc.name?.lowercase() in setOf(
-                        "cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.png", "poster.jpg"
+                        "cover.jpg", "cover.jpeg", "cover.png", "cover.webp",
+                        "folder.jpg", "folder.png", "folder.webp", "poster.jpg"
                     )
-                    if (preferred || coverUri == null) {
-                        coverUri = candidateUri
-                        preferredCoverFound = preferred
-                    } else if (preferredCoverFound) {
-                        // Keep the explicitly named cover once one has been found.
-                    }
+                    if (preferred || coverUri == null) coverUri = candidateUri
                 }.onFailure { failed++ }
             }
             for (doc in entries.filterNot { isImageFile(it.name ?: "") }) {
