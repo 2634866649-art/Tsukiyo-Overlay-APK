@@ -23,8 +23,10 @@ class SubtitleParserTest {
 
         assertEquals(2, parsed.size)
         assertEquals(1_500L, parsed[0].timeMs)
+        assertEquals(3_000L, parsed[0].endMs)
         assertEquals("first line\nsecond line", parsed[0].text)
         assertEquals(4_250L, parsed[1].timeMs)
+        assertEquals(5_000L, parsed[1].endMs)
     }
 
     @Test
@@ -35,6 +37,7 @@ class SubtitleParserTest {
 
         assertEquals(1, parsed.size)
         assertEquals(3_723_456L, parsed.single().timeMs)
+        assertEquals(3_724_000L, parsed.single().endMs)
     }
 
     @Test
@@ -45,6 +48,7 @@ class SubtitleParserTest {
 
         assertEquals(1, parsed.size)
         assertEquals(1_250L, parsed.single().timeMs)
+        assertEquals(3_000L, parsed.single().endMs)
         assertEquals("first\nsecond", parsed.single().text)
     }
 
