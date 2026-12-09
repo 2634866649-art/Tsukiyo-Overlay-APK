@@ -53,7 +53,7 @@ class LegacyImportManager(
             var skipped = 0
             var failed = 0
             for (doc in entries.filter { isImageFile(it.name ?: "") }) {
-                runCatching { copyEntry(doc, doc.name ?: "cover", workTitle, workId, null) }
+                runCatching { copyEntry(doc, "${doc.name ?: "cover"}#${digest(doc.uri.toString())}", workTitle, workId, null) }
                     .onSuccess { copied ->
                         if (copied.inserted) imported++ else skipped++
                         images[""] = Uri.fromFile(copied.file).toString()
@@ -61,7 +61,7 @@ class LegacyImportManager(
                     .onFailure { failed++ }
             }
             for (doc in entries.filterNot { isImageFile(it.name ?: "") }) {
-                runCatching { copyEntry(doc, doc.name ?: "imported_file", workTitle, workId, images[""]) }
+                runCatching { copyEntry(doc, "${doc.name ?: "imported_file"}#${digest(doc.uri.toString())}", workTitle, workId, images[""]) }
                     .onSuccess { copied -> if (copied.inserted) imported++ else skipped++ }
                     .onFailure { failed++ }
             }
