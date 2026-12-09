@@ -31,7 +31,7 @@ class LegacyImportManager(
     private val dao: DownloadDao
 ) {
     private val appContext = context.applicationContext
-    private val downloadDir = File(appContext.getExternalFilesDir(null), "asmr_downloads").apply { mkdirs() }
+    private val downloadDir = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "asmr_downloads").apply { mkdirs() }
 
     /**
      * Imports individually selected local audio/subtitle/cover files into one local collection.
@@ -48,21 +48,33 @@ class LegacyImportManager(
             if (entries.isEmpty()) throw IOException("没有选择可导入的音频、字幕或图片文件")
 
             val workId = stableLong("work:$workTitle")
-            val images = mutableMapOf<String, String>()
+            var coverUri: String? = null
+            var preferredCoverFound = false
             var imported = 0
             var skipped = 0
             var failed = 0
-            for (doc in entries.filter { isImageFile(it.name ?: "") }) {
-                runCatching { copyEntry(doc, "${doc.name ?: "cover"}#${digest(doc.uri.toString())}", workTitle, workId, null) }
-                    .onSuccess { copied ->
-                        if (copied.inserted) imported++ else skipped++
-                        images[""] = Uri.fromFile(copied.file).toString()
+            val imageEntries = entries.filter { isImageFile(it.name ?: "") }
+            for (doc in imageEntries) {
+                runCatching {
+                    copyEntry(doc, "${doc.name ?: "cover"}#${digest(doc.uri.toString())}", workTitle, workId, null)
+                }.onSuccess { copied ->
+                    if (copied.inserted) imported++ else skipped++
+                    val candidateUri = Uri.fromFile(copied.file).toString()
+                    val preferred = doc.name?.lowercase() in setOf(
+                        "cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.png", "poster.jpg"
+                    )
+                    if (preferred || coverUri == null) {
+                        coverUri = candidateUri
+                        preferredCoverFound = preferred
+                    } else if (preferredCoverFound) {
+                        // Keep the explicitly named cover once one has been found.
                     }
-                    .onFailure { failed++ }
+                }.onFailure { failed++ }
             }
             for (doc in entries.filterNot { isImageFile(it.name ?: "") }) {
-                runCatching { copyEntry(doc, "${doc.name ?: "imported_file"}#${digest(doc.uri.toString())}", workTitle, workId, images[""]) }
-                    .onSuccess { copied -> if (copied.inserted) imported++ else skipped++ }
+                runCatching {
+                    copyEntry(doc, "${doc.name ?: "imported_file"}#${digest(doc.uri.toString())}", workTitle, workId, coverUri)
+                }.onSuccess { copied -> if (copied.inserted) imported++ else skipped++ }
                     .onFailure { failed++ }
             }
             LegacyImportSummary(1, imported, skipped, failed)
