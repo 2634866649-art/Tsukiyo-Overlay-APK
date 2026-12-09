@@ -175,6 +175,7 @@ fun PlaylistsScreen(navController: NavHostController) {
     var deleting by remember { mutableStateOf<Playlist?>(null) }
     var importing by remember { mutableStateOf(false) }
     var gridPage by rememberSaveable { mutableStateOf(1) }
+    var listPage by rememberSaveable { mutableStateOf(1) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -182,7 +183,12 @@ fun PlaylistsScreen(navController: NavHostController) {
     fun refresh() {
         scope.launch {
             runCatching { container.repository.getPlaylists(pageSize = 100).playlists ?: emptyList() }
-                .onSuccess { playlists = it; gridPage = gridPage.coerceAtMost(((it.size + 19) / 20).coerceAtLeast(1)) }
+                .onSuccess {
+                    playlists = it
+                    val lastPage = ((it.size + 19) / 20).coerceAtLeast(1)
+                    gridPage = gridPage.coerceAtMost(lastPage)
+                    listPage = listPage.coerceAtMost(lastPage)
+                }
                 .onFailure { Toast.makeText(context, "刷新失败：${it.message}", Toast.LENGTH_SHORT).show() }
         }
     }
@@ -197,12 +203,20 @@ fun PlaylistsScreen(navController: NavHostController) {
     LaunchedEffect(gridPage) {
         gridState.scrollToItem(0)
     }
+    LaunchedEffect(listPage) {
+        listState.scrollToItem(0)
+    }
 
     LaunchedEffect(auth.isRealUser) {
         if (auth.isRealUser) {
             loading = true
             runCatching { container.repository.getPlaylists(pageSize = 100).playlists ?: emptyList() }
-                .onSuccess { playlists = it }
+                .onSuccess {
+                    playlists = it
+                    val lastPage = ((it.size + 19) / 20).coerceAtLeast(1)
+                    gridPage = gridPage.coerceAtMost(lastPage)
+                    listPage = listPage.coerceAtMost(lastPage)
+                }
                 .onFailure { Toast.makeText(context, "加载失败：${it.message}", Toast.LENGTH_SHORT).show() }
             loading = false
         }
@@ -282,30 +296,45 @@ fun PlaylistsScreen(navController: NavHostController) {
                 }
             }
             else -> {
-                androidx.compose.foundation.lazy.LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    state = listState
-                ) {
-                    items(playlists, key = { it.id ?: "" }) { pl ->
-                        val system = isSystemPlaylist(pl.name)
-                        Row(
-                            Modifier.fillMaxWidth().clickable { pl.id?.let { navController.navigate(Routes.playlist(it)) } }
-                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CoverImage(pl.mainCoverUrl, Modifier.size(56.dp), blur = false)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(displayPlaylistName(pl.name), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    "${pl.worksCount ?: 0} 个作品 · ${privacyLabel(pl.privacy)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                val pageCount = ((playlists.size + 19) / 20).coerceAtLeast(1)
+                val pageItems = playlists.drop((listPage - 1) * 20).take(20)
+                Column(Modifier.weight(1f).fillMaxWidth()) {
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        state = listState
+                    ) {
+                        items(pageItems, key = { it.id ?: "" }) { pl ->
+                            val system = isSystemPlaylist(pl.name)
+                            Row(
+                                Modifier.fillMaxWidth().clickable { pl.id?.let { navController.navigate(Routes.playlist(it)) } }
+                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CoverImage(pl.mainCoverUrl, Modifier.size(56.dp), blur = false)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(displayPlaylistName(pl.name), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        "${pl.worksCount ?: 0} 个作品 · ${privacyLabel(pl.privacy)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(onClick = { editing = pl }) { Icon(Icons.Filled.Edit, "编辑") }
+                                if ((pl.privacy ?: 0) != 0) IconButton(onClick = { copyLink(pl) }) { Icon(Icons.Filled.Link, "复制链接") }
+                                if (!system) IconButton(onClick = { deleting = pl }) { Icon(Icons.Filled.Delete, "删除") }
                             }
-                            IconButton(onClick = { editing = pl }) { Icon(Icons.Filled.Edit, "编辑") }
-                            if ((pl.privacy ?: 0) != 0) IconButton(onClick = { copyLink(pl) }) { Icon(Icons.Filled.Link, "复制链接") }
-                            if (!system) IconButton(onClick = { deleting = pl }) { Icon(Icons.Filled.Delete, "删除") }
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { if (listPage > 1) listPage-- }, enabled = listPage > 1) { Text("上一页") }
+                        Text("$listPage / $pageCount", style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = { if (listPage < pageCount) listPage++ }, enabled = listPage < pageCount) {
+                            Text("下一页")
                         }
                     }
                 }
