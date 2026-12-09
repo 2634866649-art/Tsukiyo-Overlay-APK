@@ -211,7 +211,7 @@ fun DownloadsScreen(navController: NavHostController) {
             if (!file.exists()) return@mapNotNull null
             // 复用月夜现有的字幕匹配规则：支持「音频全名.vtt」、语言后缀、
             // 括号注释归一化与 LRC/VTT/SRT 优先级，不只比较简单文件基名。
-            val subtitleFile = downloads
+            val subtitleMatches = downloads
                 .asSequence()
                 .filter {
                     it.workId == audio.workId &&
@@ -221,10 +221,17 @@ fun DownloadsScreen(navController: NavHostController) {
                 .mapNotNull { candidate ->
                     val localFile = candidate.localPath?.let(::File)?.takeIf { it.exists() }
                         ?: return@mapNotNull null
-                    SubtitleMatch.rankOf(candidate.title, audio.title)?.let { rank -> localFile to rank }
+                    SubtitleMatch.rankOf(candidate.title, audio.title)?.let { rank ->
+                        Triple(candidate, localFile, rank)
+                    }
                 }
-                .minByOrNull { it.second }
-                ?.first
+                .toList()
+            // Prefer a subtitle in the same imported folder; only fall back to another folder
+            // when no local match exists. This avoids cross-linking repeated track names.
+            val subtitleFile = (
+                subtitleMatches.filter { it.first.folderPath == audio.folderPath }.minByOrNull { it.third }
+                    ?: subtitleMatches.minByOrNull { it.third }
+                )?.second
             PlayableTrack(
                 id = audio.id,
                 title = audio.title,
