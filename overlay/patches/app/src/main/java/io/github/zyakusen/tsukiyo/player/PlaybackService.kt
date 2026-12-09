@@ -48,6 +48,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val session = PlayerManager.ensureSession(this)
         addSession(session)
+        PlayerManager.restoreQueueAfterServiceCreated(this)
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
