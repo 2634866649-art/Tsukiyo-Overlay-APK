@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import io.github.zyakusen.tsukiyo.data.SettingsStore
+import io.github.zyakusen.tsukiyo.download.LegacyImportManager
 import io.github.zyakusen.tsukiyo.player.PlaybackService
 import io.github.zyakusen.tsukiyo.ui.LocalContainer
 import io.github.zyakusen.tsukiyo.ui.components.MiddleEllipsisText
@@ -109,6 +110,32 @@ fun SettingsScreen(navController: NavHostController) {
                 Toast.makeText(context, "已设置导出目录", Toast.LENGTH_SHORT).show()
             }.onFailure {
                 Toast.makeText(context, "设置失败：${it.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    var importingLegacy by remember { mutableStateOf(false) }
+    val legacyImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.onFailure {
+                Toast.makeText(context, "无法读取所选目录：${it.message}", Toast.LENGTH_SHORT).show()
+            }
+            scope.launch {
+                importingLegacy = true
+                runCatching {
+                    LegacyImportManager(context, container.database.downloadDao()).importTree(uri)
+                }.onSuccess { result ->
+                    Toast.makeText(
+                        context,
+                        "导入完成：${result.works} 个作品，新增 ${result.imported} 个文件，跳过 ${result.skipped} 个，失败 ${result.failed} 个",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure { error ->
+                    Toast.makeText(context, "导入失败：${error.message}", Toast.LENGTH_LONG).show()
+                }
+                importingLegacy = false
             }
         }
     }
@@ -411,6 +438,17 @@ fun SettingsScreen(navController: NavHostController) {
             title = "导出目录",
             subtitle = if (exportSegments.isEmpty()) "未设置" else exportSegments.joinToString(" / "),
             onClick = { exportDirLauncher.launch(null) }
+        )
+
+        SettingsLinkCard(
+            title = if (importingLegacy) "正在导入旧版下载…" else "导入旧版下载",
+            subtitle = "选择 Build 18 导出的作品文件夹，恢复本地音频和字幕",
+            enabled = !importingLegacy,
+            onClick = { legacyImportLauncher.launch(null) },
+            trailing = {
+                if (importingLegacy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         )
 
         SectionTitle("API 镜像")
