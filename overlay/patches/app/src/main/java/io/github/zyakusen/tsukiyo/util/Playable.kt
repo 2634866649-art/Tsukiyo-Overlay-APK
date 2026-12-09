@@ -106,7 +106,8 @@ fun parseLrc(content: String): List<LrcLine> {
 /** 解析 WebVTT 字幕文本（时间戳行与文本行分开）。SRT 的毫秒分隔符是逗号，一并兼容。 */
 fun parseVtt(content: String): List<LrcLine> {
     val lines = mutableListOf<LrcLine>()
-    val timeTag = Regex("""(\d{1,3}):(\d{2}):(\d{2})[.,](\d{3})\s*-->""")
+    // WebVTT 标准允许 mm:ss.mmm，也允许 hh:mm:ss.mmm；SRT 使用逗号毫秒分隔符。
+    val timeTag = Regex("""(?:(\d{2,}):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->""")
     var startMs: Long? = null
     val cueText = StringBuilder()
     fun flush() {
@@ -122,7 +123,7 @@ fun parseVtt(content: String): List<LrcLine> {
         when {
             m != null -> {
                 flush()
-                val h = m.groupValues[1].toLongOrNull() ?: 0L
+                val h = m.groupValues[1].takeIf { it.isNotEmpty() }?.toLongOrNull() ?: 0L
                 val min = m.groupValues[2].toLongOrNull() ?: 0L
                 val sec = m.groupValues[3].toLongOrNull() ?: 0L
                 val ms = m.groupValues[4].toLongOrNull() ?: 0L
@@ -140,11 +141,57 @@ fun parseVtt(content: String): List<LrcLine> {
     return lines.sortedBy { it.timeMs }
 }
 
-/** 根据内容自动识别 LRC / WebVTT 并解析。 */
+/**
+ * 解析 ASS / SSA 字幕。按 [Events] 区段的 Format 声明定位 Start/Text 字段，
+ * 并保留 Text 字段中合法的逗号；没有 Format 声明时使用 ASS 常见默认字段顺序。
+ */
+fun parseAss(content: String): List<LrcLine> {
+    val lines = mutableListOf<LrcLine>()
+    val timestamp = Regex("""(\d+):(\d{2}):(\d{2})[.](\d{2,3})""")
+    var format = listOf("layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text")
+
+    for (raw in content.removePrefix("\uFEFF").lineSequence()) {
+        val line = raw.trim()
+        if (line.startsWith("Format:", ignoreCase = true)) {
+            val declared = line.substringAfter(':').split(',').map { it.trim().lowercase() }
+            if (declared.any { it == "start" } && declared.any { it == "text" }) format = declared
+            continue
+        }
+        if (!line.startsWith("Dialogue:", ignoreCase = true)) continue
+
+        val values = line.substringAfter(':').trimStart().split(',', limit = format.size)
+        val startIndex = format.indexOf("start")
+        val textIndex = format.indexOf("text")
+        if (startIndex !in values.indices || textIndex !in values.indices) continue
+
+        val time = timestamp.find(values[startIndex]) ?: continue
+        val hours = time.groupValues[1].toLongOrNull() ?: continue
+        val minutes = time.groupValues[2].toLongOrNull() ?: continue
+        val seconds = time.groupValues[3].toLongOrNull() ?: continue
+        val fraction = time.groupValues[4].toLongOrNull() ?: continue
+        val fractionMs = if (time.groupValues[4].length == 2) fraction * 10 else fraction
+        val text = values[textIndex]
+            .replace(Regex("""\{[^}]*}"""), "")
+            .replace("\\N", "\n")
+            .replace("\\n", "\n")
+            .replace("\\h", " ")
+            .trim()
+        if (text.isNotEmpty()) {
+            lines += LrcLine(hours * 3_600_000 + minutes * 60_000 + seconds * 1000 + fractionMs, text)
+        }
+    }
+    return lines.sortedBy { it.timeMs }
+}
+
+/** 根据内容自动识别 LRC / WebVTT / SRT / ASS / SSA 并解析。 */
 fun parseSubtitle(content: String): List<LrcLine> {
     val normalized = content.removePrefix("\uFEFF")
     val trimmed = normalized.trimStart()
-    return if (trimmed.startsWith("WEBVTT") || trimmed.contains("-->")) parseVtt(normalized) else parseLrc(normalized)
+    return when {
+        trimmed.startsWith("WEBVTT", ignoreCase = true) || trimmed.contains("-->") -> parseVtt(normalized)
+        Regex("""(?im)^\s*Dialogue\s*:""").containsMatchIn(normalized) -> parseAss(normalized)
+        else -> parseLrc(normalized)
+    }
 }
 
 /** 将 WebVTT / SRT 文本转换为 LRC 文本（时间戳换算为 [mm:ss.xx]，多行文本合并为一行）。 */
