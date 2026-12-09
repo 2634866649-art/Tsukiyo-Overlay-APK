@@ -89,7 +89,8 @@ private fun mergeSameTimestamp(entries: List<LrcLine>): List<LrcLine> {
                 entry.text.isEmpty() -> last.text
                 else -> "${last.text}\n${entry.text}"
             }
-            merged[merged.lastIndex] = LrcLine(last.timeMs, combined)
+            val mergedEnd = listOfNotNull(last.endMs, entry.endMs).maxOrNull()
+            merged[merged.lastIndex] = LrcLine(last.timeMs, combined, mergedEnd)
         } else {
             merged.add(entry)
         }
@@ -143,34 +144,47 @@ fun parseLrc(content: String): List<LrcLine> {
     return mergeSameTimestamp(entries.map { LrcLine(it.timeMs, it.text.toString()) })
 }
 
-private val VTT_TIME_TAG = Regex("""(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->""")
+private val VTT_TIME_TAG = Regex(
+    """(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[.,](\d{1,3})"""
+)
 
-private fun parseVttStartMs(m: MatchResult): Long {
-    val g1 = m.groupValues[1].takeIf { it.isNotEmpty() }?.toLongOrNull()
-    val g2 = m.groupValues[2].toLongOrNull() ?: 0L
-    val g3 = m.groupValues[3].toLongOrNull() ?: 0L
-    val ms = m.groupValues[4].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
-    return if (g1 != null) {
-        g1 * 3_600_000 + g2 * 60_000 + g3 * 1000 + ms
-    } else {
-        g2 * 60_000 + g3 * 1000 + ms
-    }
+private fun parseVttTimestampMs(
+    match: MatchResult,
+    hourGroup: Int,
+    minuteGroup: Int,
+    secondGroup: Int,
+    millisGroup: Int
+): Long {
+    val hours = match.groupValues[hourGroup].takeIf { it.isNotEmpty() }?.toLongOrNull() ?: 0L
+    val minutes = match.groupValues[minuteGroup].toLongOrNull() ?: 0L
+    val seconds = match.groupValues[secondGroup].toLongOrNull() ?: 0L
+    val millis = match.groupValues[millisGroup].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+    return ((hours * 60L + minutes) * 60L + seconds) * 1000L + millis
 }
+
+private fun parseVttStartMs(match: MatchResult): Long =
+    parseVttTimestampMs(match, 1, 2, 3, 4)
+
+private fun parseVttEndMs(match: MatchResult): Long =
+    parseVttTimestampMs(match, 5, 6, 7, 8)
 
 /** 解析 WebVTT / SRT 字幕文本（兼容多行台词、逗号毫秒与 mm:ss.mmm 短时间戳）。 */
 fun parseVtt(content: String): List<LrcLine> {
     val result = mutableListOf<LrcLine>()
     val rawLines = content.removePrefix("\uFEFF").lines()
     var startMs: Long? = null
+    var endMs: Long? = null
     val cueLines = mutableListOf<String>()
     var inIgnoredBlock = false
 
     fun flush() {
         val start = startMs
-        if (start != null && cueLines.isNotEmpty()) {
-            result.add(LrcLine(start, cueLines.joinToString("\n")))
+        val end = endMs
+        if (start != null && end != null && end > start && cueLines.isNotEmpty()) {
+            result.add(LrcLine(start, cueLines.joinToString("\n"), end))
         }
         startMs = null
+        endMs = null
         cueLines.clear()
     }
 
@@ -182,6 +196,7 @@ fun parseVtt(content: String): List<LrcLine> {
                 flush()
                 inIgnoredBlock = false
                 startMs = parseVttStartMs(m)
+                endMs = parseVttEndMs(m)
             }
             line.isEmpty() -> {
                 flush()
