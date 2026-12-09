@@ -75,6 +75,7 @@ import io.github.zyakusen.tsukiyo.util.privacyLabel
 import io.github.zyakusen.tsukiyo.util.privacyOptions
 import io.github.zyakusen.tsukiyo.util.progressLabel
 import io.github.zyakusen.tsukiyo.util.progressOptions
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 private fun favoriteBadge(work: Work): String? {
