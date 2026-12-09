@@ -375,7 +375,10 @@ object PlayerManager {
         if (textOverride != null) {
             val lines = parseSubtitle(textOverride)
             loadedSubtitleUrl = null
-            _uiState.value = _uiState.value.copy(subtitleLines = lines)
+            _uiState.value = _uiState.value.copy(
+                subtitleLines = lines,
+                subtitleStatus = "字幕已加载 · " + lines.size + " 条"
+            )
             return
         }
 
@@ -424,8 +427,10 @@ object PlayerManager {
                 }
             }
             val content = readResult.getOrNull()
-            val lines = if (content.isNullOrBlank()) emptyList() else parseSubtitle(content)
+            val parsed = runCatching { if (content.isNullOrBlank()) emptyList() else parseSubtitle(content) }
+            val lines = parsed.getOrDefault(emptyList())
             val status = when {
+                parsed.isFailure -> "字幕解析失败：" + (parsed.exceptionOrNull()?.message ?: "未知错误")
                 readResult.isFailure -> "字幕读取失败：" + (readResult.exceptionOrNull()?.message ?: "未知错误")
                 lines.isEmpty() -> "未识别到字幕内容，支持 LRC / SRT / VTT"
                 else -> "字幕已加载 · " + lines.size + " 条"
