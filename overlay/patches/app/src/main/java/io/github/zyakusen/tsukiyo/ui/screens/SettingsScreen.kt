@@ -201,6 +201,20 @@ fun SettingsScreen(navController: NavHostController) {
             }
         }
 
+        SectionTitle("播放列表")
+        SettingRow("双列瀑布流界面") {
+            Switch(
+                checked = settings.playlistNewLayout,
+                onCheckedChange = { container.settingsStore.playlistNewLayout = it }
+            )
+        }
+        Text(
+            "关闭后恢复旧版单列布局；两种布局分别保存各自的页码和滚动位置。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)
+        )
+
         SectionTitle("播放")
         SettingRow("音频质量") {
             SegmentedControl(
