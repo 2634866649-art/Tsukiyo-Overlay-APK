@@ -262,7 +262,30 @@ object PlayerManager {
 
     fun togglePlay(context: Context) {
         val p = ensurePlayer(context)
-        if (p.isPlaying) p.pause() else p.play()
+        if (p.isPlaying) {
+            p.pause()
+            publish()
+            return
+        }
+
+        // 服务被系统回收、播放器进入 IDLE，或上一条音轨播放报错后，
+        // 仅调用 play() 不会让 ExoPlayer 自动重新 prepare。
+        // 先用仍保存在内存中的队列和最近进度恢复，再显式 prepare。
+        if (p.mediaItemCount == 0 && currentQueue.isNotEmpty()) {
+            val index = lastIndex.coerceIn(0, currentQueue.lastIndex)
+            p.setMediaItems(currentQueue.map { buildMediaItem(it) }, index, lastPositionMs.coerceAtLeast(0L))
+        }
+        if (p.playbackState == Player.STATE_ENDED) {
+            p.seekToDefaultPosition()
+        }
+        if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) {
+            p.prepare()
+        }
+
+        startForegroundService(context)
+        p.play()
+        startTicker()
+        publish()
     }
 
     fun seekTo(context: Context, positionMs: Long) {
@@ -490,6 +513,11 @@ object PlayerManager {
         val current = currentTrack()
             ?: _uiState.value.currentTrack?.takeIf { last -> currentQueue.any { it.id == last.id } }
         val positionMs = p?.currentPosition ?: 0L
+        // 持续保存最近播放位置，播放器/服务意外重建时可恢复到当前曲目与进度。
+        if (p != null && p.mediaItemCount > 0 && p.currentMediaItemIndex in currentQueue.indices) {
+            lastIndex = p.currentMediaItemIndex
+            lastPositionMs = positionMs
+        }
         val currentSubtitle = if (_uiState.value.subtitleEnabled) {
             val lines = _uiState.value.subtitleLines
             val idx = currentLrcIndex(lines, positionMs)
