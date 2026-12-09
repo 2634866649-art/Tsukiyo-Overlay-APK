@@ -101,6 +101,26 @@ fun DownloadsScreen(navController: NavHostController) {
 
     // 从 Build 18 导出的作品文件夹恢复音频、字幕和封面。
     // SAF 授权只在用户明确选择目录后申请，不使用宽泛存储权限。
+    val importLocalFiles = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { selectedUris ->
+        if (selectedUris.isNotEmpty()) {
+            scope.launch {
+                runCatching {
+                    LegacyImportManager(context, container.database.downloadDao()).importFiles(selectedUris)
+                }.onSuccess { summary ->
+                    Toast.makeText(
+                        context,
+                        "导入完成：${summary.imported} 个文件，跳过 ${summary.skipped} 个，失败 ${summary.failed} 个",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure { error ->
+                    Toast.makeText(context, "导入失败：${error.message ?: "文件无法读取"}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     val importLegacyTree = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
@@ -231,8 +251,11 @@ fun DownloadsScreen(navController: NavHostController) {
             TopBar(
                 "我的下载",
                 actions = {
-                    IconButton(onClick = { importLegacyTree.launch(null) }) {
-                        Icon(Icons.Filled.UploadFile, contentDescription = "导入旧版资源")
+                    TextButton(onClick = { importLocalFiles.launch(arrayOf("*/*")) }) {
+                        Text("导入文件")
+                    }
+                    TextButton(onClick = { importLegacyTree.launch(null) }) {
+                        Text("导入文件夹")
                     }
                 }
             )
