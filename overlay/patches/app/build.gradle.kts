@@ -46,11 +46,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "io.github.zyakusen.tsukiyo"
+        applicationId = "io.github.zyakusen.tsukiyo.migration"
         minSdk = 24
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.5.0"
+        versionCode = 1
+        versionName = "1.0.0"
     }
 
     signingConfigs {
@@ -67,7 +67,7 @@ android {
     buildTypes {
         debug {
             // Install beside the official Tsukiyo app; never overwrite its data or signature.
-            applicationIdSuffix = ".overlaytest"
+            applicationIdSuffix = ".test"
             versionNameSuffix = "-overlay-test"
         }
         release {
