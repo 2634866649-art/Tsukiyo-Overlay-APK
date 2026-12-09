@@ -442,7 +442,7 @@ fun SettingsScreen(navController: NavHostController) {
 
         SettingsLinkCard(
             title = if (importingLegacy) "正在导入旧版下载…" else "导入旧版下载",
-            subtitle = "选择 Build 18 导出的作品文件夹，恢复本地音频和字幕",
+            subtitle = "选择 Build 18 导出的总目录（里面包含各作品文件夹）",
             enabled = !importingLegacy,
             onClick = { legacyImportLauncher.launch(null) },
             trailing = {
