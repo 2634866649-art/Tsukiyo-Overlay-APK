@@ -109,7 +109,9 @@ class LegacyImportManager(
             if (mediaEntries.isEmpty()) continue
             processedWorks++
 
-            val workId = stableLong("work:$workTitle")
+            // Include the selected folder URI so two different folders with the same display
+            // name remain separate works, while re-importing the same folder stays idempotent.
+            val workId = stableLong("work:${workRoot.uri}")
             val importedImages = mutableMapOf<String, String>()
 
             for ((doc, relativePath) in mediaEntries.filter { isImageFile(it.first.name ?: "") }) {
@@ -157,7 +159,7 @@ class LegacyImportManager(
         coverUri: String?
     ): CopiedEntry {
         val originalName = source.name ?: throw IOException("文件名为空")
-        val id = "legacy_" + digest("$workTitle/$relativePath:${source.length()}")
+        val id = "legacy_" + digest("$workId/$relativePath:${source.length()}")
         if (dao.exists(id)) {
             val existingFile = dao.get(id)?.localPath?.let(::File)
             if (existingFile?.exists() == true) return CopiedEntry(existingFile, false)
