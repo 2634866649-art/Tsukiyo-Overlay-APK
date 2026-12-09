@@ -137,13 +137,13 @@ fun DownloadsScreen(navController: NavHostController) {
                 }.onSuccess { summary ->
                     Toast.makeText(
                         context,
-                        "导入完成：\${summary.works} 个作品，\${summary.imported} 个文件，跳过 \${summary.skipped} 个，失败 \${summary.failed} 个",
+                        "导入完成：${summary.works} 个作品，${summary.imported} 个文件，跳过 ${summary.skipped} 个，失败 ${summary.failed} 个",
                         Toast.LENGTH_LONG
                     ).show()
                 }.onFailure { error ->
                     Toast.makeText(
                         context,
-                        "导入失败：\${error.message ?: "无法读取所选目录"}",
+                        "导入失败：${error.message ?: "无法读取所选目录"}",
                         Toast.LENGTH_LONG
                     ).show()
                 }
