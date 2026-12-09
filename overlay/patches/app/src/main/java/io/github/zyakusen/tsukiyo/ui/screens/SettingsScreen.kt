@@ -326,6 +326,20 @@ fun SettingsScreen(navController: NavHostController) {
             )
         }
 
+        SectionTitle("播放列表")
+        SettingRow("双列瀑布流布局") {
+            Switch(
+                checked = settings.playlistGridMode,
+                onCheckedChange = { container.settingsStore.playlistGridMode = it }
+            )
+        }
+        Text(
+            "开启后每页显示最多 20 个播放列表；关闭则恢复原来的单列列表。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        )
+
         SectionTitle("内容")
         SettingRow("显示 NSFW 封面") {
             Switch(
