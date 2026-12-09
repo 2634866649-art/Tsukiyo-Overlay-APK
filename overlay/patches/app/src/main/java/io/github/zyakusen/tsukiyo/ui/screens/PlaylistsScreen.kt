@@ -278,7 +278,7 @@ fun PlaylistsScreen(navController: NavHostController) {
         )
         when {
             !auth.isRealUser -> EmptyState("请先登录以查看")
-            loading && playlists.isEmpty() -> CenteredLoading()
+            loading -> CenteredLoading()
             playlists.isEmpty() -> EmptyState("暂无播放列表")
             else -> {
                 if (isNewLayout) {
