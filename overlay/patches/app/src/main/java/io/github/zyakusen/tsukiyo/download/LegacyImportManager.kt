@@ -40,12 +40,14 @@ class LegacyImportManager(
 
         val children = root.listFiles()
         val childDirs = children.filter { it.isDirectory }
-        val workRoots = if (childDirs.isNotEmpty()) {
-            childDirs
-        } else if (children.any { it.isFile }) {
-            listOf(root)
-        } else {
-            emptyList()
+        val hasDirectMedia = children.any { child ->
+            val name = child.name ?: return@any false
+            child.isFile && (isAudioFile(name) || isSubtitleFile(name) || isImageFile(name))
+        }
+        val workRoots = when {
+            hasDirectMedia -> listOf(root)
+            childDirs.isNotEmpty() -> childDirs
+            else -> emptyList()
         }
         if (workRoots.isEmpty()) throw IOException("所选目录中没有找到作品文件夹或文件")
 
@@ -121,9 +123,14 @@ class LegacyImportManager(
 
         val safeName = originalName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "imported_file" }
         val target = File(downloadDir, "${id.take(12)}_$safeName")
-        appContext.contentResolver.openInputStream(source.uri)?.use { input ->
-            target.outputStream().use { output -> input.copyTo(output) }
-        } ?: throw IOException("无法读取文件：$originalName")
+        try {
+            appContext.contentResolver.openInputStream(source.uri)?.use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            } ?: throw IOException("无法读取文件：$originalName")
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        }
 
         val parent = relativePath.substringBeforeLast('/', "")
         val item = DownloadItem(
